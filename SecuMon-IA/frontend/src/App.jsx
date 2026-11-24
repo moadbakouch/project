@@ -14,18 +14,18 @@ import Reviews from "./pages/Reviews.jsx";
 import System from "./pages/System.jsx";
 
 const CUSTOMER_NAV = [
-  { id: "home", label: "Home", icon: "home" },
+  { id: "home", label: "Accounts", short: "Home", icon: "home" },
   { id: "pay", label: "Pay", icon: "pay" },
-  { id: "cards", label: "Cards", icon: "card" },
+  { id: "cards", label: "Card", icon: "card" },
   { id: "transfer", label: "Transfer", icon: "transfer" },
-  { id: "inbox", label: "Alerts", icon: "bell" },
+  { id: "inbox", label: "Notifications", short: "Inbox", icon: "bell" },
 ];
 const ANALYST_NAV = [
-  { id: "lab", label: "Attack lab", short: "Lab", icon: "flask" },
-  { id: "soc", label: "Live monitor", short: "Monitor", icon: "radar" },
+  { id: "lab", label: "Attack simulation", short: "Simulate", icon: "flask" },
+  { id: "soc", label: "Events", icon: "radar" },
   { id: "alerts", label: "Alerts", icon: "alert" },
-  { id: "reviews", label: "Review queue", short: "Reviews", icon: "inbox" },
-  { id: "system", label: "System", icon: "server" },
+  { id: "reviews", label: "Case review", short: "Cases", icon: "inbox" },
+  { id: "system", label: "Infrastructure", short: "Infra", icon: "server" },
 ];
 
 function useTheme() {
@@ -99,60 +99,55 @@ export default function App() {
   );
 }
 
-function Shell({ nav, route, go, badges, session, signOut, dark, toggleTheme, subtitle, wide, children }) {
+function Shell({ nav, route, go, badges, session, signOut, dark, toggleTheme, scope, console: dense, children }) {
   const initials = session.user.name.split(" ").map((p) => p[0]).join("").slice(0, 2);
+  const theme = (
+    <button className="btn sm ghost" onClick={toggleTheme} aria-label={dark ? "Use light theme" : "Use dark theme"}>
+      <Icon name={dark ? "sun" : "moon"} />
+    </button>
+  );
   return (
-    <div className="shell">
+    <div className={`shell ${dense ? "console" : ""}`}>
       <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark"><Icon name="shield" /></span>
-          <span>SecuBank<small>{subtitle}</small></span>
-        </div>
-        <nav className="stack" style={{ gap: 2 }} aria-label="Main">
+        <div className="brand"><span className="brand-mark">S</span>SecuBank</div>
+        <div className="scope">{scope}</div>
+        <nav aria-label="Main">
           {nav.map((item) => (
             <button key={item.id} className="nav-item" aria-current={route === item.id ? "page" : undefined}
                     onClick={() => go(item.id)}>
               <Icon name={item.icon} />{item.label}
-              {badges[item.id] > 0 && <span className="badge">{badges[item.id]}</span>}
+              {badges[item.id] > 0 && <span className="count">{badges[item.id]}</span>}
             </button>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="row">
-            <span className={`avatar ${session.user.role === "analyst" ? "analyst" : ""}`}>{initials}</span>
-            <div className="grow">
-              <div style={{ fontWeight: 650 }}>{session.user.name}</div>
-              <div className="small muted">{session.user.role === "analyst" ? "SOC analyst" : "Customer"}</div>
-            </div>
+          <div className="who">
+            <span className="avatar">{initials}</span>
+            <div className="grow"><b>{session.user.name}</b>
+              <span className="small muted">{session.user.role === "analyst" ? "Security analyst" : "Personal account"}</span></div>
           </div>
-          <div className="row">
-            <button className="btn sm ghost grow" onClick={signOut}><Icon name="out" />Sign out</button>
-            <button className="btn sm ghost" onClick={toggleTheme} aria-label="Switch light or dark theme">
-              <Icon name={dark ? "sun" : "moon"} />
-            </button>
+          <div className="row" style={{ gap: 4 }}>
+            <button className="nav-item" onClick={signOut}><Icon name="out" />Sign out</button>
+            {theme}
           </div>
         </div>
       </aside>
       <div>
         <header className="topbar">
-          <div className="brand">
-            <span className="brand-mark"><Icon name="shield" size={18} /></span>SecuBank
-          </div>
-          <div className="row" style={{ gap: 4 }}>
-            <button className="btn sm ghost" onClick={toggleTheme} aria-label="Switch light or dark theme">
-              <Icon name={dark ? "sun" : "moon"} />
-            </button>
+          <div className="brand"><span className="brand-mark">S</span>SecuBank</div>
+          <div className="row" style={{ gap: 0 }}>
+            {theme}
             <button className="btn sm ghost" onClick={signOut} aria-label="Sign out"><Icon name="out" /></button>
           </div>
         </header>
-        <main className={`main ${wide ? "wide" : ""}`}>{children}</main>
+        <main className="main">{children}</main>
       </div>
       <nav className="tabbar" aria-label="Main">
         {nav.map((item) => (
           <button key={item.id} className="tab" aria-current={route === item.id ? "page" : undefined}
                   onClick={() => go(item.id)}>
             <Icon name={item.icon} />{item.short || item.label}
-            {badges[item.id] > 0 && <span className="badge">{badges[item.id]}</span>}
+            {badges[item.id] > 0 && <span className="count">{badges[item.id]}</span>}
           </button>
         ))}
       </nav>
@@ -218,9 +213,9 @@ function CustomerApp(props) {
   const badges = { inbox: overview?.unread || 0, home: overview?.to_confirm || 0 };
   const page = { api, session, overview, notes, refresh, go, notify, setOverview };
   return (
-    <Shell nav={CUSTOMER_NAV} route={route} go={go} badges={badges} subtitle="Online banking" {...props}>
-      {error && <div className="banner danger" style={{ marginBottom: 16 }}><Icon name="alert" /><div><strong>Connection problem</strong><p>{error}</p></div></div>}
-      {!overview ? <div className="row muted"><span className="spinner" />Loading your accounts</div>
+    <Shell nav={CUSTOMER_NAV} route={route} go={go} badges={badges} scope="Online banking" {...props}>
+      {error && <div className="notice red" style={{ marginBottom: 16 }}><Icon name="alert" /><div><strong>Connection problem</strong><p>{error}</p></div></div>}
+      {!overview ? <div className="row muted"><span className="spinner" />Loading</div>
         : route === "pay" ? <Pay {...page} />
         : route === "cards" ? <Cards {...page} />
         : route === "transfer" ? <Transfer {...page} />
@@ -229,11 +224,11 @@ function CustomerApp(props) {
       {sms && (
         <aside className="sms" role="status">
           <div className="row between">
-            <h3>Text message (simulated phone)</h3>
-            <button className="btn sm ghost" onClick={() => setSms(null)} aria-label="Close"><Icon name="x" /></button>
+            <span className="small muted">Messages · now</span>
+            <button className="btn sm ghost" onClick={() => setSms(null)} aria-label="Dismiss"><Icon name="x" /></button>
           </div>
-          <code>{sms.code}</code>
-          <p className="small muted">{sms.body}</p>
+          <b>SecuBank</b>
+          <p className="small">{sms.body}</p>
         </aside>
       )}
     </Shell>
@@ -255,7 +250,7 @@ function AnalystApp(props) {
   const badges = { alerts: overview?.open_alerts || 0, reviews: overview?.pending_reviews || 0 };
   const page = { ...props, overview, refresh, go };
   return (
-    <Shell nav={ANALYST_NAV} route={route} go={go} badges={badges} subtitle="Security console" wide {...props}>
+    <Shell nav={ANALYST_NAV} route={route} go={go} badges={badges} scope="Security operations" console {...props}>
       {route === "soc" ? <Soc {...page} />
         : route === "alerts" ? <SocAlerts {...page} />
         : route === "reviews" ? <Reviews {...page} />

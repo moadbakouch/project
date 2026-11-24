@@ -29,16 +29,16 @@ export const ACTIONS = {
   AGENT_OFF: "Response agent switched off",
 };
 export const OUTCOME = {
-  blocked: { tone: "ok", label: "Blocked", icon: "shield" },
-  detected: { tone: "info", label: "Detected", icon: "eye" },
-  partial: { tone: "warn", label: "Partly stopped", icon: "alert" },
-  missed: { tone: "danger", label: "Not stopped", icon: "x" },
+  blocked: { tone: "green", label: "Blocked", icon: "check" },
+  detected: { tone: "blue", label: "Detected", icon: "check" },
+  partial: { tone: "amber", label: "Partially blocked", icon: "alert" },
+  missed: { tone: "red", label: "Not blocked", icon: "x" },
 };
 export const CATEGORIES = [
   ["all", "All"],
   ["network", "Network"],
   ["message", "Message"],
-  ["fraud", "Fraud AI"],
+  ["fraud", "Fraud"],
   ["system", "System"],
 ];
 export const STEP_NAMES = {

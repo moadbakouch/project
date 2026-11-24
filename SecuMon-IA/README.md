@@ -13,7 +13,7 @@ Une banque de démonstration (interface type application bancaire, téléphone e
 branchée sur la vraie passerelle SecuMon-IA, pour tester et simuler les fonctions de sécurité :
 
 - côté client : comptes, paiement par carte avec le détail des 13 contrôles de la passerelle,
-  contrôles de carte, virements avec code à usage unique, question « Was this you? » ;
+  contrôles de carte, virements avec code à usage unique, demande de confirmation au client en cas de doute ;
 - côté analyste : laboratoire de 22 attaques réellement exécutées, fil d'événements en direct,
   alertes de l'IDS, file de revue, terminaux et clés, fiche des modèles IA, journal inviolable.
 

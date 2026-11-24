@@ -30,67 +30,60 @@ export default function Cards({ api, overview, refresh, notify }) {
   const frozen = card.status === "frozen";
 
   return (
-    <div className="stack lg">
-      <div className="page-head">
-        <div><h1>Your card</h1><p>You decide where and how this card can be used. Changes apply to the very next payment.</p></div>
-      </div>
-      {error && <div className="banner danger"><Icon name="alert" /><div><strong>That did not work</strong><p>{error}</p></div></div>}
-
+    <>
+      <div className="page-head"><h1>Card</h1></div>
+      {error && <div className="notice red" style={{ marginBottom: 16 }}><Icon name="alert" /><div><strong>Request failed</strong><p>{error}</p></div></div>}
       <div className="cols">
         <div className="stack lg">
-          <section className="card">
-            <h2>Controls</h2>
-            <div className="setting">
-              <Icon name="snow" />
-              <div className="grow"><b>Freeze card</b>
-                <p>{frozen ? `Frozen: ${card.freeze_reason}.` : "Blocks every payment until you unfreeze. Use it if the card is lost."}</p></div>
-              <Switch checked={frozen} label="Freeze card"
-                      onChange={(on) => call(`${base}/${on ? "freeze" : "unfreeze"}`, { method: "POST" }, on ? "Card frozen" : "Card active again")} />
-            </div>
-            <div className="setting">
-              <Icon name="cart" />
-              <div className="grow"><b>Online payments</b><p>Switch off when you do not shop online: stolen card numbers become useless.</p></div>
-              <Switch checked={card.online_enabled} label="Online payments"
-                      onChange={(on) => call(`${base}/controls`, { method: "PATCH", body: { online_enabled: on } }, on ? "Online payments on" : "Online payments off")} />
-            </div>
-            <div className="setting">
-              <Icon name="globe" />
-              <div className="grow"><b>Payments abroad</b><p>Switch off when you are in Morocco: a cloned card cannot be used in another country.</p></div>
-              <Switch checked={card.abroad_enabled} label="Payments abroad"
-                      onChange={(on) => call(`${base}/controls`, { method: "PATCH", body: { abroad_enabled: on } }, on ? "Payments abroad on" : "Payments abroad off")} />
-            </div>
-            <div className="setting">
-              <Icon name="shield" />
-              <div className="grow"><b>Daily limit</b><p>Maximum spent with the card per day, between 100 and 50,000 MAD.</p></div>
-              <form className="row" onSubmit={(e) => { e.preventDefault(); call(`${base}/controls`, { method: "PATCH", body: { daily_limit: Number(limit) } }, "Daily limit saved"); }}>
-                <input className="input num" style={{ width: 110 }} inputMode="numeric" value={limit} aria-label="Daily limit in MAD"
-                       onChange={(e) => setLimit(e.target.value.replace(/[^0-9]/g, ""))} />
-                <button className="btn sm">Save</button>
-              </form>
+          <section>
+            <div className="section-title">Security</div>
+            <div className="list">
+              <div className="list-row">
+                <div className="grow"><div className="title">Freeze card</div>
+                  <div className="sub">{frozen ? card.freeze_reason : "Blocks all payments until you unfreeze"}</div></div>
+                <Switch checked={frozen} label="Freeze card"
+                        onChange={(on) => call(`${base}/${on ? "freeze" : "unfreeze"}`, { method: "POST" }, on ? "Card frozen" : "Card unfrozen")} />
+              </div>
+              <div className="list-row">
+                <div className="grow"><div className="title">Online payments</div><div className="sub">Purchases on websites and in apps</div></div>
+                <Switch checked={card.online_enabled} label="Online payments"
+                        onChange={(on) => call(`${base}/controls`, { method: "PATCH", body: { online_enabled: on } })} />
+              </div>
+              <div className="list-row">
+                <div className="grow"><div className="title">Payments abroad</div><div className="sub">In-store payments outside Morocco</div></div>
+                <Switch checked={card.abroad_enabled} label="Payments abroad"
+                        onChange={(on) => call(`${base}/controls`, { method: "PATCH", body: { abroad_enabled: on } })} />
+              </div>
             </div>
           </section>
 
-          <section className="card stack">
-            <h2>PIN</h2>
+          <section>
+            <div className="section-title">Limits</div>
+            <form className="panel pad row wrap" onSubmit={(e) => { e.preventDefault(); call(`${base}/controls`, { method: "PATCH", body: { daily_limit: Number(limit) } }, "Limit updated"); }}>
+              <label className="field grow"><span>Daily limit (MAD)</span>
+                <input className="input num" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^0-9]/g, ""))} /></label>
+              <button className="btn" style={{ alignSelf: "flex-end" }}>Save</button>
+              <span className="hint" style={{ flexBasis: "100%" }}>Between 100 and 50,000 MAD. Contactless without PIN: {fmt(card.contactless_limit)} MAD per payment.</span>
+            </form>
+          </section>
+
+          <section>
+            <div className="section-title">PIN</div>
             {card.pin_locked ? (
-              <>
-                <div className="banner warn"><Icon name="lock" /><div><strong>PIN locked</strong>
-                  <p>Three wrong PINs were entered. Confirm your online banking password to unlock it.</p></div></div>
-                <form className="row wrap" onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (await call(`${base}/unlock-pin`, { method: "POST", body: { password } }, "PIN unlocked")) setPassword("");
-                }}>
-                  <input className="input grow" type="password" placeholder="Online banking password" value={password}
-                         autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
-                  <button className="btn primary" disabled={!password}>Unlock PIN</button>
-                </form>
-              </>
+              <form className="panel pad stack" onSubmit={async (e) => {
+                e.preventDefault();
+                if (await call(`${base}/unlock-pin`, { method: "POST", body: { password } }, "PIN unlocked")) setPassword("");
+              }}>
+                <div className="notice amber"><Icon name="lock" /><div><strong>PIN locked</strong><p>Three wrong entries. Enter your online banking password to unlock.</p></div></div>
+                <label className="field"><span>Password</span>
+                  <input className="input" type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} /></label>
+                <button className="btn primary" disabled={!password}>Unlock PIN</button>
+              </form>
             ) : (
-              <form className="stack" onSubmit={async (e) => {
+              <form className="panel pad stack" onSubmit={async (e) => {
                 e.preventDefault();
                 if (await call(`${base}/pin`, { method: "POST", body: { current: pin.current, new: pin.next } }, "PIN changed")) setPin({ current: "", next: "" });
               }}>
-                <p className="small muted">{card.pin_tries_left} tries left before the PIN locks. Easy codes such as 1234 or 0000 are refused.</p>
                 <div className="row wrap">
                   <label className="field grow"><span>Current PIN</span>
                     <input className="input mono" type="password" inputMode="numeric" maxLength={6} value={pin.current} autoComplete="off"
@@ -99,26 +92,23 @@ export default function Cards({ api, overview, refresh, notify }) {
                     <input className="input mono" type="password" inputMode="numeric" maxLength={6} value={pin.next} autoComplete="off"
                            onChange={(e) => setPin({ ...pin, next: e.target.value.replace(/\D/g, "") })} /></label>
                 </div>
+                <span className="hint">{card.pin_tries_left} attempts remaining before the PIN locks.</span>
                 <button className="btn" disabled={pin.current.length < 4 || pin.next.length < 4}>Change PIN</button>
               </form>
             )}
           </section>
         </div>
 
-        <aside className="stack lg">
+        <aside className="stack">
           <PlasticCard card={card} name={overview.user.name} />
-          <section className="card flat stack">
-            <h3>What the bank keeps about this card</h3>
-            <dl className="kv">
-              <dt>Card number</dt><dd>{card.masked}</dd>
-              <dt>Stored as</dt><dd>a token (format-preserving encryption)</dd>
-              <dt>PIN</dt><dd>never stored: only a check value computed in the HSM</dd>
-              <dt>Contactless limit</dt><dd>{fmt(card.contactless_limit)} MAD</dd>
-              <dt>Daily limit</dt><dd>{fmt(card.daily_limit)} MAD</dd>
-            </dl>
-          </section>
+          <div className="list">
+            <div className="list-row"><span className="grow">Card number</span><span className="mono muted">{card.masked}</span></div>
+            <div className="list-row"><span className="grow">Expires</span><span className="mono muted">{card.expiry}</span></div>
+            <div className="list-row"><span className="grow">Type</span><span className="muted" style={{ textTransform: "capitalize" }}>{card.brand} {card.type}</span></div>
+          </div>
+          <p className="hint">SecuBank stores a token in place of the card number, and a verification value in place of the PIN.</p>
         </aside>
       </div>
-    </div>
+    </>
   );
 }

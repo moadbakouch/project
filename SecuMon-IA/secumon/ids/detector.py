@@ -160,7 +160,7 @@ FRAUD_REVIEW = Rule(
     "FRAUD_REVIEW", "medium", "Unusual payment sent to analyst review",
     "The payment looks unusual but not enough to refuse it. It went through and is "
     "waiting for an analyst and for the customer's confirmation.",
-    "Open the review queue.", category="fraud")
+    "Open the case in Case review.", category="fraud")
 BEHAVIOUR = Rule(
     "BEHAVIOUR_ANOMALY", "high", "Terminal behaving unlike its usual pattern",
     "No rule was broken, but the volume and mix of messages from this terminal are far "

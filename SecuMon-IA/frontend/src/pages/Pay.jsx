@@ -6,34 +6,31 @@ import { Message, Pipeline } from "../components/Trace.jsx";
 const GROUPS = [
   ["In store, Morocco", (m) => !m.online && m.country === "Morocco"],
   ["In store, abroad", (m) => !m.online && m.country !== "Morocco"],
-  ["Online shops", (m) => m.online],
+  ["Online", (m) => m.online],
 ];
 
-export function Verdict({ trace }) {
+export function Receipt({ trace, merchant }) {
   const r = trace.result;
   const review = r.approved && r.decision === "REVIEW";
-  const tone = !r.approved ? "danger" : review ? "warn" : "ok";
-  const title = !r.approved ? "Payment refused" : review ? "Approved, but we will ask you to confirm" : "Payment approved";
+  const tone = !r.approved ? "red" : review ? "amber" : "green";
   return (
-    <div className={`verdict ${tone}`}>
-      <span className="verdict-icon"><Icon name={r.approved ? (review ? "alert" : "check") : "x"} size={24} /></span>
+    <div className="panel receipt">
+      <span className={`status-icon ${tone}`}><Icon name={r.approved ? "check" : "x"} /></span>
       <div className="grow">
-        <h2>{title}</h2>
-        <p>
-          {r.approved ? `${fmt(r.amount)} MAD` : r.text}
-          {r.code && <span className="muted"> · response code {r.code}</span>}
-        </p>
-        {r.reasons.length > 0 && (
-          <ul className="small" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
-            {r.reasons.map((x) => <li key={x}>{x}</li>)}
-          </ul>
-        )}
+        <div className="row between">
+          <strong>{!r.approved ? "Declined" : review ? "Approved, confirmation requested" : "Approved"}</strong>
+          <span className="amount">{fmt(r.amount)} MAD</span>
+        </div>
+        <div className="small muted">
+          {merchant ? `${merchant} · ` : ""}{r.approved ? "Response code 00" : `${r.text} · response code ${r.code || "none"}`}
+        </div>
+        {r.reasons.length > 0 && <ul>{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>}
       </div>
     </div>
   );
 }
 
-export default function Pay({ api, overview, setOverview, refresh, notify }) {
+export default function Pay({ api, overview, setOverview, refresh }) {
   const card = overview.cards[0];
   const [merchants, setMerchants] = useState([]);
   const [merchant, setMerchant] = useState(null);
@@ -77,32 +74,25 @@ export default function Pay({ api, overview, setOverview, refresh, notify }) {
     }
   }
 
-  function press(key) {
-    if (key === "del") setPin((p) => p.slice(0, -1));
-    else setPin((p) => (p.length < 6 ? p + key : p));
-  }
+  const press = (key) => setPin((p) => (key === "del" ? p.slice(0, -1) : p.length < 6 ? p + key : p));
 
   return (
-    <div className="stack lg">
-      <div className="page-head">
-        <div>
-          <h1>Pay with your card</h1>
-          <p>Choose a place, an amount and how you present the card. The payment is sent as a real
-            ISO 8583 message through the SecuMon-IA gateway, then you see every check it went through.</p>
-        </div>
-      </div>
-
+    <>
+      <div className="page-head"><h1>Pay</h1><span className="small muted">Card •••• {card.last4}</span></div>
       <div className="cols even">
         <div className="stack lg">
           {grouped.map(([label, list]) => list.length > 0 && (
-            <section key={label} className="stack">
-              <h3>{label}</h3>
-              <div className="grid">
+            <section key={label}>
+              <div className="section-title">{label}</div>
+              <div className="list">
                 {list.map((m) => (
-                  <button key={m.id} className="merchant" aria-pressed={merchant?.id === m.id} onClick={() => choose(m)}>
-                    <b>{m.name}</b>
-                    <span className="small muted">{m.category}</span>
-                    <span className="small muted">{m.online ? "Online" : `${m.city} · ${m.terminal}`}</span>
+                  <button key={m.id} className="list-row" aria-pressed={merchant?.id === m.id} onClick={() => choose(m)}>
+                    <span className="avatar">{m.name[0]}</span>
+                    <span className="grow">
+                      <span className="title" style={{ display: "block" }}>{m.name}</span>
+                      <span className="sub">{m.category}{m.city ? ` · ${m.city}` : ""}</span>
+                    </span>
+                    <span className="sub mono">{m.terminal}</span>
                   </button>
                 ))}
               </div>
@@ -110,71 +100,63 @@ export default function Pay({ api, overview, setOverview, refresh, notify }) {
           ))}
         </div>
 
-        <div className="stack lg">
+        <div className="stack">
           {!merchant ? (
-            <div className="empty">Pick a place to pay on the left to start.</div>
+            <div className="panel"><div className="empty">Select a merchant</div></div>
           ) : (
-            <section className="card stack">
-              <div className="row between">
-                <div><h2>{merchant.name}</h2>
-                  <span className="small muted">{merchant.online ? "Online shop" : `${merchant.city}, ${merchant.country}`} · card ending {card.last4}</span></div>
-                <span className="chip">{merchant.terminal}</span>
+            <section className="panel pad stack">
+              <div>
+                <h2>{merchant.name}</h2>
+                <div className="small muted">{merchant.online ? "Online" : `${merchant.city}, ${merchant.country}`} · terminal {merchant.terminal}</div>
               </div>
-              <label className="field"><span>Amount (MAD)</span>
-                <input className="input big num" inputMode="decimal" placeholder="0.00" value={amount}
-                       onChange={(e) => setAmount(e.target.value.replace(",", ".").replace(/[^0-9.]/g, ""))} />
+              <label className="field"><span>Amount</span>
+                <div className="row">
+                  <input className="input amount num grow" inputMode="decimal" placeholder="0.00" value={amount}
+                         onChange={(e) => setAmount(e.target.value.replace(",", ".").replace(/[^0-9.]/g, ""))} />
+                  <span className="muted" style={{ fontWeight: 600 }}>MAD</span>
+                </div>
               </label>
-              <div className="row wrap">
-                {[50, 180, 600, 2500].map((v) => (
-                  <button key={v} className="btn sm" onClick={() => setAmount(String(v))}>{fmt(v)}</button>
-                ))}
-              </div>
 
               {!merchant.online && (
-                <div className="field"><span>How do you present the card?</span>
-                  <div className="segmented" role="group">
+                <div className="field"><span>Payment method</span>
+                  <div className="choice" role="group">
                     <button aria-pressed={method === "chip"} onClick={() => setMethod("chip")}>Chip and PIN</button>
                     <button aria-pressed={method === "contactless"} onClick={() => { setMethod("contactless"); setPin(""); }}>Contactless</button>
                   </div>
-                  <span className="small muted" style={{ fontWeight: 400 }}>
-                    {method === "chip" ? "Your PIN is encrypted inside the terminal and never travels in clear."
-                      : `No PIN. Limited to ${fmt(card.contactless_limit)} MAD per payment.`}
-                  </span>
+                  {method === "contactless" && <span className="hint">No PIN up to {fmt(card.contactless_limit)} MAD.</span>}
                 </div>
               )}
 
               {needsPin && (
-                <div className="stack">
+                <div className="field"><span>PIN</span>
                   <div className="pin-dots" aria-label={`${pin.length} digits entered`}>
                     {[0, 1, 2, 3].map((i) => <i key={i} className={pin.length > i ? "on" : ""} />)}
                   </div>
                   <div className="pinpad">
-                    {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) => (
-                      <button key={k} onClick={() => press(k)}>{k}</button>
-                    ))}
+                    {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) => <button key={k} onClick={() => press(k)}>{k}</button>)}
                     <span />
                     <button onClick={() => press("0")}>0</button>
-                    <button onClick={() => press("del")} aria-label="Delete last digit"><Icon name="arrowDown" style={{ transform: "rotate(90deg)" }} /></button>
+                    <button onClick={() => press("del")} aria-label="Delete"><Icon name="arrowDown" style={{ transform: "rotate(90deg)" }} /></button>
                   </div>
                 </div>
               )}
 
               {error && <p className="error-text" role="alert">{error}</p>}
               <button className="btn primary block" disabled={!ready || busy} onClick={submit}>
-                {busy ? <span className="spinner" /> : `Pay ${value > 0 ? fmt(value) : ""} MAD`}
+                {busy ? <span className="spinner" /> : value > 0 ? `Pay ${fmt(value)} MAD` : "Pay"}
               </button>
             </section>
           )}
 
           {trace && (
-            <div className="stack">
-              <Verdict trace={trace} />
+            <>
+              <Receipt trace={trace} merchant={merchant?.name} />
               <Pipeline trace={trace} />
               <Message trace={trace} />
-            </div>
+            </>
           )}
         </div>
       </div>
-    </div>
+    </>
   );
 }

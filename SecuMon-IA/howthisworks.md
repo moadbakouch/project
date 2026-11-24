@@ -20,7 +20,7 @@ the message stops there.
 can:
 
 1. pay like a normal customer and **watch each guard do its job**;
-2. play the bad guy in the **attack lab** and see which guard catches you;
+2. play the bad guy on the **Attack simulation** page and see which guard catches you;
 3. sit in the security room (the **SOC**) and see the alarms ring.
 
 Everything is fake money and fake people. The security checks are real: real encryption, real
@@ -56,7 +56,7 @@ python -m bankapp
 connected to the same Wi-Fi open `http://IP-OF-YOUR-PC:8000`. The screens rearrange
 themselves for a small screen (tabs at the bottom, like a banking app).
 
-**Who to sign in as** (the sign-in page has one button per person):
+**Who to sign in as** (the sign-in page lists them under "Test accounts"; one click signs you in):
 
 | Person | Role | Password | Card PIN |
 |---|---|---|---|
@@ -66,9 +66,9 @@ themselves for a small screen (tabs at the bottom, like a banking app).
 
 **The best way to demo it:** open two windows. In one, sign in as Amina (or use your phone).
 In the other, sign in as the analyst and launch attacks on Amina. A few seconds later Amina's
-app shows "Payment blocked" or asks "Was this you?".
+app shows "Payment blocked" or asks "Did you make this payment?".
 
-To put everything back to the start, the analyst presses **Reset demo**.
+To put everything back to the start, the analyst presses **Reset** on the Attack simulation page.
 
 ---
 
@@ -121,7 +121,7 @@ For each one: what it is, why it matters, where it lives in the code, and how to
   cannot even say hello.
 - **Code:** `secumon/gateway/tls.py`, test ID cards made by `bankapp/pki.py` (same idea as
   `scripts/generate_pki.sh`).
-- **See it:** attack lab, "Fake payment terminal" and "Connect with no certificate".
+- **See it:** Attack simulation, "Fake payment terminal" and "Connect with no certificate".
 
 ### The seal: MAC with AES-CMAC
 
@@ -130,7 +130,7 @@ For each one: what it is, why it matters, where it lives in the code, and how to
 - **Why:** if a thief changes 150.00 into 9,999.00 on the way, the seal no longer matches and
   the gateway refuses.
 - **Code:** `secumon/iso8583/mac.py`. The seal sits in box 64.
-- **See it:** attack lab, "Change the amount in transit" and "Remove the seal".
+- **See it:** Attack simulation, "Change the amount in transit" and "Remove the seal".
 
 ### The HSM, the safe for keys
 
@@ -154,8 +154,8 @@ For each one: what it is, why it matters, where it lives in the code, and how to
 - **Code:** `secumon/hsm/hsm.py` talks to a real SoftHSM2 through the PKCS#11 standard.
   `secumon/hsm/software.py` is a stand-in with the same buttons, used by the demo so you do
   not have to install SoftHSM2.
-- **See it:** analyst, System page: the terminal table shows the KCVs, "Key inventory" lists
-  the key names. Attack lab, "Stolen brand-new cash machine".
+- **See it:** analyst, Infrastructure page: the terminal table shows the KCVs, "Key inventory" lists
+  the key names. Attack simulation, "Stolen brand-new cash machine".
 
 ### Anti-replay
 
@@ -164,14 +164,14 @@ For each one: what it is, why it matters, where it lives in the code, and how to
 - **Why:** a thief who records a real payment and sends it again would otherwise charge the
   customer twice.
 - **Code:** `secumon/gateway/replay.py`.
-- **See it:** attack lab, "Replay a recorded payment" and "Send an old recorded payment later".
+- **See it:** Attack simulation, "Replay a recorded payment" and "Send an old recorded payment later".
 
 ### Rate limit
 
 - **What:** a counter per terminal per second. Above 10, the connection is cut.
 - **Why:** stops a machine from drowning the gateway in messages.
 - **Code:** `secumon/gateway/ratelimit.py`.
-- **See it:** attack lab, "Flood the gateway".
+- **See it:** Attack simulation, "Flood the gateway".
 
 ### Luhn check
 
@@ -188,7 +188,7 @@ For each one: what it is, why it matters, where it lives in the code, and how to
 - **Why:** logs, the AI and the security screens only ever see tokens. If someone steals the
   logs, there is no card number in them to sell.
 - **Code:** `secumon/gateway/tokenization.py`.
-- **See it:** attack lab, "Steal the event log for card numbers".
+- **See it:** Attack simulation, "Steal the event log for card numbers".
 
 ### PIN block (ISO 9564 format 4)
 
@@ -197,7 +197,7 @@ For each one: what it is, why it matters, where it lives in the code, and how to
   key and immediately locks it again with the bank's key. This is called **translation**.
 - **Why:** the PIN is never readable outside a terminal or an HSM.
 - **Code:** `secumon/hsm/pinblock.py`.
-- **See it:** attack lab, "Forge the encrypted PIN".
+- **See it:** Attack simulation, "Forge the encrypted PIN".
 
 ### Terminal quarantine
 
@@ -205,7 +205,7 @@ For each one: what it is, why it matters, where it lives in the code, and how to
   valid.
 - **Why:** cancelling an ID card takes time. The banned list is the emergency stop button.
 - **Code:** `secumon/gateway/blocklist.py`.
-- **See it:** attack lab, "Guess the seal again and again", then System page to release it.
+- **See it:** Attack simulation, "Guess the seal again and again", then the Infrastructure page to release it.
 
 ### The tamper-proof diary (hash chain)
 
@@ -215,8 +215,7 @@ For each one: what it is, why it matters, where it lives in the code, and how to
 - **Why:** if an intruder edits or deletes one line to hide something, the chain breaks at
   that exact line.
 - **Code:** `secumon/gateway/events.py` (`EventLog`, `verify_chain`).
-- **See it:** attack lab, "Edit the audit log to hide tracks", or System page, "Verify the
-  hash chain".
+- **See it:** Attack simulation, "Edit the audit log to hide tracks", or Infrastructure page, "Verify hash chain".
 
 ### Fail closed
 
@@ -277,7 +276,7 @@ otherwise                                 ->  APPROVE
 
 - Code: `secumon/ml/decision.py`. The three thresholds are settings, not magic numbers.
 - **REVIEW** is the clever middle answer: the payment goes through, the analyst gets a case
-  in the review queue, and the customer gets a "Was this you?" question in the app. One tap
+  in the review queue, and the customer gets a "Did you make this payment?" question in the app. One tap
   on "No" refunds the money and freezes the card.
 
 ### Why did the AI say no?
@@ -299,11 +298,11 @@ payments, all synthetic):
 | Frauds missed | 24% |
 | Honest payments refused by mistake | 9 out of 19,777 |
 
-So the AI is good, not perfect. (These figures are from our run; yours are on the System page and can differ slightly.) The hardest frauds are online shopping sprees and small taps
+So the AI is good, not perfect. (These figures are from our run; yours are on the Infrastructure page and can differ slightly.) The hardest frauds are online shopping sprees and small taps
 with a stolen card, because they look a lot like normal shopping. That is exactly why the
-other layers exist (card settings, PIN counter, "Was this you?"). You can see these numbers
-live in the analyst's System page, and you will see some attacks get partly through in the
-lab. That is the truth, not a bug.
+other layers exist (card settings, PIN counter, the confirmation question). You can see these numbers
+live on the analyst's Infrastructure page, and you will see some attacks get partly through in the
+simulation. That is the truth, not a bug.
 
 ### Important: demo models versus the real ones
 
@@ -336,10 +335,10 @@ The IDS reads the gateway's diary and raises alerts. It has two brains.
 SOC means security operations centre: the room where people watch the alarms. In the app it
 is the analyst's side:
 
-- **Live monitor:** every event as it happens, and counters.
+- **Events:** every event as it happens, and counters.
 - **Alerts:** what the IDS raised, with a plain explanation and a recommended action.
-- **Review queue:** payments the AI found unusual, with both scores and the reasons.
-- **System:** terminals and their keys, the AI model card, the diary check.
+- **Case review:** payments the AI found unusual, with both scores and the reasons.
+- **Infrastructure:** terminals and their keys, the AI models, the diary check.
 
 Code: `secumon/soc/center.py`.
 
@@ -353,7 +352,7 @@ alert arrives, without waiting for a human:
 - three wrong PINs: tell the customer.
 
 Everything it does is written in the diary and can be undone by the analyst. It can be
-switched off from the Live monitor page; then alerts simply wait. Code:
+switched off from the Events page; then alerts simply wait. Code:
 `secumon/agent/responder.py`.
 
 ---
@@ -369,18 +368,22 @@ switched off from the Live monitor page; then alerts simply wait. Code:
 | Roles: customer or analyst | a customer opening the security console, or another customer's account | `bankapp/api.py` |
 | PIN counter: 3 wrong tries lock the PIN | guessing the PIN at a cash machine | `bankapp/bank.py` |
 | Contactless limit (600 MAD without PIN) | a found card being emptied by tapping | `bankapp/bank.py` |
-| Freeze, online on/off, abroad on/off, daily limit | the customer closing doors they do not use | Cards screen |
+| Freeze, online on/off, abroad on/off, daily limit | the customer closing doors they do not use | Card screen |
 | One-time code for big transfers | a thief who knows the password but does not have the phone | Transfer screen |
 | The code is tied to the amount and the recipient | reusing a code for a different transfer | `bankapp/bank.py` |
-| "Was this you?" | frauds the AI was not sure about | Home and Alerts screens |
+| "Did you make this payment?" | frauds the AI was not sure about | Home and Notifications screens |
 | The bank stores a token, not the card number, and a check value, not the PIN | a stolen bank database | `bankapp/bank.py` |
 
 In this demo the "text message" with the one-time code appears as a small pop-up on screen,
 because there is no real phone network.
 
+The screens are deliberately plain: system fonts, grouped lists and day-by-day
+transactions on the customer side like everyday banking apps, and dense tables on the
+analyst side like real security consoles.
+
 ---
 
-## 8. The attack lab: 22 attacks and who stops them
+## 8. Attack simulation: 22 attacks and who stops them
 
 Sign in as the analyst. Each attack is really sent. The result is read from what actually
 happened, so it can differ a little from this table, especially for the AI ones.
@@ -403,7 +406,7 @@ happened, so it can differ a little from this table, especially for the AI ones.
 | Cloned card used abroad | copy of the card used in Moscow and Lagos | fraud AI and PIN rule |
 | Card testing with tiny payments | many tiny online payments, then a big one | fraud AI, then the card is frozen |
 | Online shopping spree | four expensive online purchases | fraud AI, partly (the hardest one) |
-| One huge online purchase | one very large online payment | fraud AI review, then "Was this you?" |
+| One huge online purchase | one very large online payment | fraud AI review, then the customer is asked to confirm |
 | Lost card, contactless taps | small taps without PIN | fraud AI after a few taps |
 | Guess the PIN at a cash machine | three wrong PINs | PIN counter |
 | Edit the audit log | rewrites a line of the diary | hash chain |

@@ -302,14 +302,14 @@ async def _fraud(state, victim: str, steps: list[tuple[str, PaymentSpec, bool]],
         headline = f"Partly stopped: {stolen:,.2f} MAD went through, the rest was refused"
     elif reviewed:
         outcome = "partial"
-        headline = f"Let through but flagged: {stolen:,.2f} MAD waits for 'Was this you?'"
+        headline = f"Let through but flagged: {stolen:,.2f} MAD awaits customer confirmation"
     else:
         outcome, headline = "missed", f"Not caught: {stolen:,.2f} MAD went through"
     parts = [f"{len(fraud)} fraudulent attempts: {by_ai} refused by the fraud AI, "
              f"{by_bank} refused by the bank's own checks, {len(passed)} approved."]
     if reviewed:
         parts.append(f"{len(reviewed)} approved payment(s) were flagged for review: the customer "
-                     "gets a 'Was this you?' question and one tap refunds and freezes the card.")
+                     "is asked to confirm in the app, and one tap on No refunds and freezes the card.")
     if passed and not reviewed:
         parts.append("Nothing flagged them: the AI does not catch everything, which is why "
                      "card controls and customer alerts exist as extra layers.")
@@ -411,7 +411,7 @@ async def log_tamper(state, victim: str) -> dict:
         summary=(f"An intruder with access to the server edited line {change['line']} of the "
                  "audit log to hide a transaction. Each line carries a keyed fingerprint of the "
                  f"line before it, so the check fails exactly at line {check['broken_at']}. "
-                 "The log stays marked as tampered until the demo is reset."),
+                 "The log stays marked as tampered until the environment is reset."),
         extra={"change": change, "verify": check})
 
 
@@ -456,7 +456,7 @@ async def login_bruteforce(state, victim: str) -> dict:
         headline="Password guessing locked out" if locked else "No lockout happened",
         summary=f"Someone guesses passwords for '{victim}'. After 5 failures the account is "
                 "locked for 2 minutes, so even the real password is refused meanwhile. "
-                "Reset the demo to unlock immediately.",
+                "Reset the environment to unlock immediately.",
         attempts=rows)
 
 

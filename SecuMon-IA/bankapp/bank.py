@@ -262,12 +262,12 @@ class Bank:
                         "like fraud. Your money did not move.", line["id"])
         elif decision == "REVIEW" and approved:
             line["review"] = "pending"
-            self.notify(card.user_id, "review", "Was this you?",
+            self.notify(card.user_id, "review", "Did you make this payment?",
                         f"{line['amount_abs']:,.2f} MAD at {line['title']} looks unusual. "
                         "Please confirm it was you.", line["id"], needs_answer=True)
         elif event.get("response_code") == RC_PIN_TRIES_EXCEEDED:
             self.notify(card.user_id, "pin", "PIN locked",
-                        "3 wrong PIN tries on your card. Unlock it from the Cards screen.",
+                        "3 wrong PIN tries on your card. Unlock it from the Card screen.",
                         line["id"])
 
     def _line(self, card: BankCard, ts: datetime, merchant: Merchant | None, title: str,
@@ -359,7 +359,7 @@ class Bank:
         card.status, card.freeze_reason = "frozen", reason
         self.notify(card.user_id, "card", "Card frozen",
                     f"Your card ending {card.last4} is frozen: {reason}. "
-                    "Unfreeze it from the Cards screen when you are sure it is safe.")
+                    "Unfreeze it from the Card screen when you are sure it is safe.")
         return True
 
     def unfreeze(self, card: BankCard) -> None:
