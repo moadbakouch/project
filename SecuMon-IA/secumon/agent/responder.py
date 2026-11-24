@@ -1,0 +1,65 @@
+"""Agent de reponse automatique (M5) : applique des consignes simples ("playbooks") des
+qu'une alerte grave arrive, sans attendre qu'un humain soit devant l'ecran.
+
+    alerte CRITIQUE sur un terminal        -> terminal mis en quarantaine
+    alerte comportementale tres anormale   -> terminal mis en quarantaine
+    carte attaquee (refus IA repetes)      -> carte gelee + client prevenu
+    PIN devine (3 erreurs)                 -> client prevenu (le PIN est deja bloque)
+
+L'agent n'invente rien : chaque action est une consigne ecrite ci-dessous, tracee dans le
+journal, visible dans le SOC et annulable par l'analyste. Il peut etre desactive : les
+alertes gardent alors leur recommandation et c'est l'analyste qui agit.
+"""
+
+from __future__ import annotations
+
+from typing import Callable
+
+from secumon.ids.detector import Alert
+from secumon.soc.center import SocCenter
+
+AGENT = "response-agent"
+QUARANTINE_RULES = {"MAC_BRUTE_FORCE", "TERMINAL_IMPERSONATION", "FLOOD_REPEAT", "TLS_SCAN"}
+PLAYBOOKS = [
+    {"when": "Critical alert on a terminal (key guessing, impersonation, repeated floods)",
+     "then": "Quarantine the terminal: its certificate is refused until an analyst releases it"},
+    {"when": "Behaviour model flags a terminal as far from normal",
+     "then": "Quarantine the terminal"},
+    {"when": "Fraud AI refuses several payments on the same card within minutes",
+     "then": "Freeze the card and notify the customer"},
+    {"when": "Three wrong PINs on a card",
+     "then": "Notify the customer (the issuer has already locked the PIN)"},
+]
+
+
+class ResponseAgent:
+    def __init__(self, soc: SocCenter,
+                 freeze_card: Callable[[str, str], bool] | None = None,
+                 notify_card_owner: Callable[[str, str, str], None] | None = None,
+                 enabled: bool = True):
+        self.soc = soc
+        self.freeze_card = freeze_card
+        self.notify_card_owner = notify_card_owner
+        self.enabled = enabled
+        soc.subscribe_alerts(self.handle)
+
+    def handle(self, alert: Alert, fresh: bool) -> None:
+        if not self.enabled or not fresh:
+            return
+        if alert.source_kind == "terminal" and (
+                alert.rule in QUARANTINE_RULES
+                or (alert.rule == "BEHAVIOUR_ANOMALY" and alert.severity == "critical")):
+            if not self.soc.blocklist.is_blocked(alert.source):
+                self.soc.blocklist.block(alert.source, alert.title, AGENT)
+                self.soc.record_action("QUARANTINE_TERMINAL", alert.source, alert.title, AGENT,
+                                       True, alert.id)
+        elif alert.rule == "CARD_UNDER_ATTACK" and self.freeze_card:
+            if self.freeze_card(alert.source, "Several payments refused by the fraud AI"):
+                self.soc.record_action("FREEZE_CARD", alert.source, alert.title, AGENT, True,
+                                       alert.id)
+        elif alert.rule == "PIN_GUESSING" and self.notify_card_owner:
+            self.notify_card_owner(
+                alert.source, "Wrong PIN entered 3 times",
+                "Your card PIN is locked. If this was not you, freeze your card.")
+            self.soc.record_action("NOTIFY_CUSTOMER", alert.source, alert.title, AGENT, True,
+                                   alert.id)

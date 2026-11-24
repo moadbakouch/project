@@ -15,8 +15,17 @@ MTI_AUTH_REQUEST = "0100"
 MTI_AUTH_RESPONSE = "0110"
 
 RC_APPROVED = "00"            # transaction approuvee
+RC_INVALID_CARD = "14"        # numero de carte invalide (cle de Luhn) ou carte inconnue
 RC_FORMAT_ERROR = "30"        # erreur de format
+RC_INSUFFICIENT_FUNDS = "51"  # provision insuffisante
+RC_EXPIRED_CARD = "54"        # carte expiree
+RC_INCORRECT_PIN = "55"       # PIN errone
+RC_SUSPECTED_FRAUD = "59"     # fraude suspectee (refus du moteur de decision IA)
+RC_EXCEEDS_LIMIT = "61"       # plafond depasse
+RC_RESTRICTED_CARD = "62"     # carte bloquee / gelee
 RC_SECURITY_VIOLATION = "63"  # violation de securite
+RC_PIN_TRIES_EXCEEDED = "75"  # nombre d'essais PIN depasse
+RC_SYSTEM_ERROR = "96"        # erreur systeme (refus par defaut : "fail closed")
 
 # Champs recopies dans la reponse. Le PAN (DE2) n'est volontairement PAS renvoye :
 # principe de minimisation des donnees sensibles.
@@ -66,6 +75,29 @@ def encode_message(doc: dict) -> bytes:
 def decode_message(raw: bytes) -> dict:
     doc, _ = iso8583.decode(raw, SPEC)
     return doc
+
+
+def luhn_valid(pan: str) -> bool:
+    """Cle de Luhn (ISO/IEC 7812) : elimine les numeros de carte inventes ou mal saisis."""
+    if not pan.isdigit() or not 12 <= len(pan) <= 19:
+        return False
+    total = 0
+    for i, ch in enumerate(reversed(pan)):
+        d = int(ch)
+        if i % 2 == 1:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return total % 10 == 0
+
+
+def luhn_complete(partial: str) -> str:
+    """Ajoute le chiffre de controle de Luhn a un numero sans cle (cartes de TEST)."""
+    for check in "0123456789":
+        if luhn_valid(partial + check):
+            return partial + check
+    raise ValueError("numero invalide")
 
 
 def mask_pan(pan: str) -> str:

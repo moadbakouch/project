@@ -67,3 +67,13 @@ Werkzeug==3.1.9
 wheel==0.48.0
 lightgbm==4.7.0
 scikit-learn==1.9.1
+# --- Donnees et ML : importes par secumon.ml / secumon.fraud, absents jusqu'ici de la liste ---
+duckdb==2.0.1
+joblib==1.6.0
+numpy==2.5.5
+pandas==3.1.1
+pyarrow==26.0.1
+python-dateutil==4.0.0
+scipy==1.18.1
+threadpoolctl==3.8.0
+tzdata==2026.6

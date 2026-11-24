@@ -1,9 +1,12 @@
 """Interface HSM (M3) via PKCS#11 : les cles MAC des terminaux ne quittent jamais SoftHSM2."""
 import os
 
-import pkcs11
-from pkcs11 import Attribute, KeyType, Mechanism, ObjectClass
-from pkcs11.exceptions import NoSuchKey
+try:
+    import pkcs11
+    from pkcs11 import Attribute, KeyType, Mechanism, ObjectClass
+    from pkcs11.exceptions import NoSuchKey
+except ImportError:  # python-pkcs11 absent : seul le HSM logiciel de demonstration est utilisable
+    pkcs11 = None
 
 DEFAULT_MODULE = "/usr/lib/softhsm/libsofthsm2.so"
 
@@ -28,6 +31,9 @@ class HsmMacKey:
 
 class Hsm:
     def __init__(self, label: str, pin: str, module: str = DEFAULT_MODULE, rw: bool = False):
+        if pkcs11 is None:
+            raise RuntimeError("python-pkcs11 n'est pas installe : HSM PKCS#11 indisponible "
+                               "(utiliser secumon.hsm.software.SoftwareHsm pour la demonstration)")
         token = pkcs11.lib(module).get_token(token_label=label)
         self.session = token.open(user_pin=pin, rw=rw)
 
