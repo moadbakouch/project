@@ -1,0 +1,229 @@
+"""Passerelle acquereur SecuMon-IA (M2) - mTLS + ISO 8583 + MAC verifie par le HSM + anti-rejeu
++ rate limiting + tokenisation du PAN + journal d'evenements pour les modules IA."""
+import asyncio
+import contextlib
+import logging
+import os
+import ssl
+import struct
+
+import iso8583
+import redis
+
+from secumon.common.config import load_dotenv
+from secumon.gateway.events import EventLog
+from secumon.gateway.ratelimit import RateLimiter
+from secumon.gateway.replay import RC_DUPLICATE, ReplayError, ReplayGuard
+from secumon.gateway.tls import build_server_context, peer_common_name
+from secumon.gateway.tokenization import PanTokenizer, TokenizationError, load_token_key
+from secumon.hsm.hsm import Hsm, HsmKeyNotFound
+from secumon.hsm.pinblock import PinBlockError
+from secumon.hsm.pinblock import translate as translate_pin_block
+from secumon.iso8583.mac import MacError, sign_message, verify_and_decode
+from secumon.iso8583.messages import (
+    MTI_AUTH_REQUEST, MTI_AUTH_RESPONSE, RC_APPROVED, RC_FORMAT_ERROR,
+    RC_SECURITY_VIOLATION, build_auth_response, mask_pan,
+)
+
+HOST, PORT = "127.0.0.1", 8583
+CERT, KEY, CA = "pki/gateway/gateway.crt", "pki/gateway/gateway.key", "pki/ca/ca.crt"
+MAX_MESSAGE = 4096
+RC_PIN_ERROR = "81"  # erreur cryptographique sur le PIN
+
+log = logging.getLogger("secumon.gateway")
+
+
+async def read_frame(reader: asyncio.StreamReader) -> bytes:
+    (length,) = struct.unpack(">H", await reader.readexactly(2))
+    if length == 0 or length > MAX_MESSAGE:
+        raise ValueError(f"longueur de message invalide : {length}")
+    return await reader.readexactly(length)
+
+
+def write_frame(writer: asyncio.StreamWriter, payload: bytes) -> None:
+    writer.write(struct.pack(">H", len(payload)) + payload)
+
+
+def process_message(raw: bytes, terminal_id: str, mac_key, guard: ReplayGuard,
+                    tokenizer: PanTokenizer | None = None, events: EventLog | None = None,
+                    pin_keys: tuple | None = None) -> bytes:
+    """Chaine de controles : syntaxe -> MAC -> MTI -> identite -> anti-rejeu -> tokenisation.
+    'mac_key' = cle HSM en production (le MAC est calcule DANS le HSM), ou bytes dans les tests."""
+
+    def reject(label: str, reason: str, response_code: str, request: dict | None = None,
+               detail: object = "") -> bytes:
+        log.warning("[%s] %s : %s", terminal_id, label, detail)
+        if events:
+            events.write(type="security", terminal=terminal_id, reason=reason,
+                         detail=str(detail), stan=(request or {}).get("11"),
+                         response_code=response_code)
+        response = (build_auth_response(request, response_code) if request
+                    else {"t": MTI_AUTH_RESPONSE, "39": response_code})
+        return sign_message(response, mac_key)
+
+    # 1. Syntaxe + integrite (MAC verifie par le HSM)
+    try:
+        request = verify_and_decode(raw, mac_key)
+    except iso8583.DecodeError as exc:
+        return reject("MALFORME", "MALFORMED", RC_FORMAT_ERROR, detail=exc)
+    except MacError as exc:
+        return reject("INTEGRITE", "MAC_INVALID", RC_SECURITY_VIOLATION, detail=exc)
+
+    # 2. Type de message
+    if request.get("t") != MTI_AUTH_REQUEST:
+        return reject("MTI NON SUPPORTE", "MTI_UNSUPPORTED", RC_FORMAT_ERROR,
+                      request, request.get("t"))
+
+    # 3. Liaison certificat <-> DE41
+    declared_terminal = request.get("41", "").strip()
+    if declared_terminal != terminal_id:
+        return reject("USURPATION", "IMPERSONATION", RC_SECURITY_VIOLATION, request,
+                      f"certificat={terminal_id} DE41={declared_terminal}")
+
+    # 4. Anti-rejeu
+    try:
+        guard.check(terminal_id, request.get("11"), request.get("7"))
+    except ReplayError as exc:
+        reason = "REPLAY" if exc.response_code == RC_DUPLICATE else "STALE"
+        return reject("ANTI-REJEU", reason, exc.response_code, request, exc)
+
+    # 5. Tokenisation : le PAN en clair ne sort jamais de la passerelle
+    pan = request.get("2", "")
+    try:
+        token = tokenizer.tokenize(pan) if tokenizer else None
+    except TokenizationError as exc:
+        return reject("PAN INVALIDE", "PAN_INVALID", RC_FORMAT_ERROR, request, exc)
+
+    # 6. PIN block (DE52) : traduit TPK -> ZPK dans le HSM, jamais journalise
+    pin_present = "52" in request
+    if pin_present:
+        if pin_keys is None:
+            return reject("PIN BLOCK", "PIN_CRYPTO_ERROR", RC_PIN_ERROR, request,
+                          "aucune cle PIN pour ce terminal")
+        try:
+            # Le bloc traduit (ZPK) serait transmis a la banque emettrice
+            translate_pin_block(bytes.fromhex(request["52"]), pan, *pin_keys)
+        except (PinBlockError, ValueError) as exc:
+            return reject("PIN BLOCK", "PIN_CRYPTO_ERROR", RC_PIN_ERROR, request, exc)
+
+    # 7. Transaction acceptee (le scoring IA viendra ici)
+    #    Journal technique : PAN masque uniquement. Le jeton va seulement dans le journal
+    #    d'evenements dedie a l'IA (principe de minimisation des donnees).
+    amount = int(request.get("4", "0")) / 100
+    log.info("[%s] %s STAN=%s PAN=%s montant=%.2f devise=%s MCC=%s -> DE39=%s",
+             terminal_id, request["t"], request.get("11"), mask_pan(pan),
+             amount, request.get("49"), request.get("18"), RC_APPROVED)
+    if events:
+        events.write(type="transaction", terminal=terminal_id, stan=request.get("11"),
+                     token=token, bin=pan[:6], amount=amount, currency=request.get("49"),
+                     mcc=request.get("18"), entry_mode=request.get("22"),
+                     pin_present=pin_present, response_code=RC_APPROVED)
+    return sign_message(build_auth_response(request, RC_APPROVED), mac_key)
+
+
+async def handle_connection(reader, writer, tls_ctx: ssl.SSLContext, hsm: Hsm,
+                            guard: ReplayGuard, limiter: RateLimiter,
+                            tokenizer: PanTokenizer, events: EventLog, zpk=None) -> None:
+    peer = writer.get_extra_info("peername")
+    try:
+        await writer.start_tls(tls_ctx)
+    except (ssl.SSLError, ConnectionError, OSError) as exc:
+        reason = getattr(exc, "reason", None) or str(exc)
+        log.warning("REFUS mTLS depuis %s : %s", peer, reason)
+        events.write(type="security", terminal=None, reason="TLS_REFUSED",
+                     detail=str(reason), peer=str(peer))
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+        return
+
+    ssl_obj = writer.get_extra_info("ssl_object")
+    terminal_id = peer_common_name(ssl_obj)
+
+    # Cle MAC choisie d'apres le CERTIFICAT (jamais DE41), et elle reste DANS le HSM
+    try:
+        mac_key = hsm.terminal_key(terminal_id)
+    except HsmKeyNotFound:
+        log.warning("[%s] AUCUNE CLE dans le HSM pour ce terminal -> connexion refusee",
+                    terminal_id)
+        events.write(type="security", terminal=terminal_id, reason="NO_KEY",
+                     detail="certificat valide mais terminal non provisionne", peer=str(peer))
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+        return
+
+    try:
+        pin_keys = (hsm.terminal_pin_key(terminal_id), zpk) if zpk else None
+    except HsmKeyNotFound:
+        pin_keys = None  # terminal sans TPK : ses transactions avec PIN seront refusees
+
+    log.info("Connexion ACCEPTEE : terminal=%s ip=%s %s %s",
+             terminal_id, peer, ssl_obj.version(), ssl_obj.cipher()[0])
+
+    try:
+        while True:
+            raw = await read_frame(reader)
+            if not limiter.allow(terminal_id):
+                log.warning("[%s] RATE LIMIT : plus de %d messages/s -> connexion coupee "
+                            "(flood suspect)", terminal_id, limiter.max_per_second)
+                events.write(type="security", terminal=terminal_id, reason="RATE_LIMIT",
+                             detail=f"> {limiter.max_per_second} msg/s")
+                break
+            response = process_message(raw, terminal_id, mac_key, guard, tokenizer, events,
+                                       pin_keys)
+            write_frame(writer, response)
+            await writer.drain()
+    except asyncio.IncompleteReadError:
+        log.info("[%s] deconnexion", terminal_id)
+    except ValueError as exc:
+        log.warning("[%s] trame rejetee : %s", terminal_id, exc)
+    finally:
+        writer.close()
+        with contextlib.suppress(Exception):
+            await writer.wait_closed()
+
+
+async def main() -> None:
+    load_dotenv()
+    hsm = Hsm.from_env()                       # session en lecture seule : la passerelle
+    tokenizer = PanTokenizer(load_token_key())  # ne peut ni creer ni supprimer de cles
+    events = EventLog()
+    try:
+        zpk = hsm.zone_pin_key()
+    except HsmKeyNotFound:
+        zpk = None
+        log.warning("ZPK absente du HSM : les transactions avec PIN seront refusees")
+
+    store = redis.Redis.from_url(os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0"),
+                                 decode_responses=True)
+    try:
+        store.ping()
+    except redis.ConnectionError:
+        log.error("Redis injoignable : lancez 'sudo service redis-server start'")
+        hsm.close()
+        return
+    guard = ReplayGuard(store)
+    limiter = RateLimiter(store, int(os.environ.get("RATE_LIMIT_PER_SECOND", "10")))
+
+    tls_ctx = build_server_context(CERT, KEY, CA)
+    server = await asyncio.start_server(
+        lambda r, w: handle_connection(r, w, tls_ctx, hsm, guard, limiter, tokenizer, events, zpk),
+        HOST, PORT,
+    )
+    log.info("Passerelle SecuMon-IA en ecoute sur %s:%d (TLS 1.3 + mTLS + ISO 8583 + MAC HSM "
+             "+ anti-rejeu + rate limiting %d/s + tokenisation + PIN block)", HOST, PORT,
+             limiter.max_per_second)
+    log.info("Journal d'evenements : %s", events.path)
+    try:
+        async with server:
+            await server.serve_forever()
+    finally:
+        hsm.close()
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)-7s %(name)s - %(message)s")
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(main())
