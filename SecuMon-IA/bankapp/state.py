@@ -57,6 +57,11 @@ class DemoState:
 
     # --- demarrage -------------------------------------------------------------------------------
     async def start(self) -> None:
+        loop = asyncio.get_running_loop()
+        if type(loop).__module__.startswith("uvloop"):
+            raise RuntimeError("SecuBank doit tourner sur la boucle asyncio standard "
+                               "(uvicorn --loop asyncio, ou python -m bankapp) : uvloop ne gere "
+                               "pas le start_tls cote serveur utilise par la passerelle.")
         self.data_dir.mkdir(parents=True, exist_ok=True)
         terminal_ids = [t.id for t in catalog.TERMINALS]
         self.pki_dir = pki.ensure(self.data_dir / "pki", terminal_ids)
@@ -236,7 +241,8 @@ class DemoState:
         result = verify_chain(self.log_path, self._log_key)
         if not result["ok"]:
             self.security_event(reason="LOG_TAMPERED",
-                                detail=f"line {result['broken_at']}: {result['reason']}")
+                                detail=f"hash chain broken at line {result['broken_at']} "
+                                       f"({result['code']})")
         return result
 
     def tamper_audit_log(self) -> dict | None:

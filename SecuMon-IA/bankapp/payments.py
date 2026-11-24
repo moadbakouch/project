@@ -222,8 +222,8 @@ def build_trace(state, spec: PaymentSpec, request_view: dict, exchange, events: 
             continue
         steps.append({"key": key, "title": title, "status": "passed", "detail": details[key]})
 
-    # Si le message a ete refuse avant l'IA, la reponse (si elle existe) est quand meme signee.
-    if failed_key and responses and responses[-1]["mac_valid"]:
+    # Meme refuse (controle de securite ou IA), le message recoit une reponse signee.
+    if steps[-1]["status"] == "skipped" and responses and responses[-1]["mac_valid"]:
         steps[-1] = {"key": "response", "title": STEPS[-1][1], "status": "passed",
                      "detail": f"Refusal code {responses[-1]['code']} sealed by the gateway."}
 

@@ -1,0 +1,9 @@
+{
+  "name": "SecuBank (SecuMon-IA demo)",
+  "short_name": "SecuBank",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3f0e8",
+  "theme_color": "#0a4334",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

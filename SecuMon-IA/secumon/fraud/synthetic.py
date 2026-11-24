@@ -52,27 +52,27 @@ HOME_CITIES = {"Casablanca": 0.38, "Rabat": 0.18, "Marrakech": 0.14, "Tanger": 0
                "Fes": 0.10, "Agadir": 0.08}
 FOREIGN_CITIES = [c for c, (country, _, _) in CITIES.items() if country != "Morocco"]
 
-# mcc -> (libelle, montant median en MAD, poids en magasin, poids en ligne)
+# mcc -> (libelle affiche, en anglais ; montant median en MAD ; poids en magasin ; poids en ligne)
 MCCS: dict[int, tuple[str, float, float, float]] = {
-    5411: ("Supermarche", 190.0, 24, 0),
+    5411: ("Supermarket", 190.0, 24, 0),
     5812: ("Restaurant", 140.0, 12, 0),
-    5814: ("Cafe / restauration rapide", 38.0, 18, 0),
-    5541: ("Station-service", 310.0, 10, 0),
-    5912: ("Pharmacie", 95.0, 8, 0),
-    5651: ("Vetements", 420.0, 6, 5),
-    5732: ("Electronique", 1600.0, 2, 5),
+    5814: ("Cafe / fast food", 38.0, 18, 0),
+    5541: ("Fuel station", 310.0, 10, 0),
+    5912: ("Pharmacy", 95.0, 8, 0),
+    5651: ("Clothing", 420.0, 6, 5),
+    5732: ("Electronics", 1600.0, 2, 5),
     4111: ("Transport", 45.0, 8, 3),
-    6011: ("Retrait GAB", 500.0, 7, 0),
+    6011: ("Cash machine", 500.0, 7, 0),
     7011: ("Hotel", 950.0, 1, 3),
-    5993: ("Tabac / presse", 55.0, 4, 0),
-    5944: ("Bijouterie", 3200.0, 0.6, 0.6),
-    5999: ("Place de marche en ligne", 340.0, 0, 16),
-    4899: ("Streaming / abonnement", 75.0, 0, 9),
-    4814: ("Telecom / recharge", 60.0, 0, 9),
-    4511: ("Compagnie aerienne", 2400.0, 0, 2),
-    5947: ("Cartes cadeaux", 500.0, 0, 1.2),
-    6051: ("Quasi-especes / crypto", 2200.0, 0, 0.5),
-    4829: ("Transfert d'argent", 1500.0, 0, 0.8),
+    5993: ("Newsagent", 55.0, 4, 0),
+    5944: ("Jewellery", 3200.0, 0.6, 0.6),
+    5999: ("Online marketplace", 340.0, 0, 16),
+    4899: ("Streaming / subscription", 75.0, 0, 9),
+    4814: ("Telecom top-up", 60.0, 0, 9),
+    4511: ("Airline", 2400.0, 0, 2),
+    5947: ("Gift cards", 500.0, 0, 1.2),
+    6051: ("Quasi-cash / crypto", 2200.0, 0, 0.5),
+    4829: ("Money transfer", 1500.0, 0, 0.8),
 }
 RISKY_ONLINE = [5732, 5947, 6051, 4829, 5944, 5999]
 RISKY_PHYSICAL = [6011, 5944, 5732]
@@ -173,7 +173,7 @@ class World:
                                    lon + rng.uniform(-0.04, 0.04)))
         for i in range(online):
             mcc = _weighted(rng, web)
-            self._add(Merchant(f"M-WEB-{i:04d}", f"{MCCS[mcc][0]} en ligne #{i + 1}", mcc,
+            self._add(Merchant(f"M-WEB-{i:04d}", f"{MCCS[mcc][0]} online #{i + 1}", mcc,
                                None, None, None, None))
 
     def _add(self, merchant: Merchant) -> None:

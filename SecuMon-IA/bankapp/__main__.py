@@ -25,8 +25,10 @@ def main() -> None:
     logging.getLogger("secumon.gateway").setLevel(logging.WARNING)
     print(f"\n  SecuBank demo  ->  http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}\n"
           "  First start trains the demo AI models (about 10 seconds).\n")
+    # loop="asyncio" : la passerelle chiffre la connexion APRES l'avoir acceptee
+    # (writer.start_tls), ce que la boucle uvloop ne gere pas correctement cote serveur.
     uvicorn.run(create_app(DemoState(args.data_dir, args.gateway_port)), host=args.host,
-                port=args.port, log_level="warning")
+                port=args.port, log_level="warning", loop="asyncio")
 
 
 if __name__ == "__main__":
