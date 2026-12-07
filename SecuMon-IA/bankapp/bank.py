@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 from zoneinfo import ZoneInfo
 
+from secumon.common.fr import money
 from secumon.fraud.features import Profile
 from secumon.fraud.scorer import ScoreResult
 from secumon.fraud.synthetic import Merchant, World
@@ -39,16 +40,27 @@ MAX_PIN_TRIES = 3
 OTP_THRESHOLD = 2000.0
 OTP_TTL = timedelta(minutes=2)
 OTP_MAX_TRIES = 3
-HOME_COUNTRY = "Morocco"
+HOME_COUNTRY = "Maroc"
+SELF_FREEZE = "Vous avez bloqué cette carte"
 
 RC_TEXT = {
-    "00": "Approved", "14": "Unknown or invalid card", "30": "Format error",
-    "51": "Insufficient funds", "54": "Expired card", "55": "Wrong PIN",
-    "57": "Blocked by your card settings", "59": "Blocked: suspected fraud",
-    "61": "Daily limit exceeded", "62": "Card frozen", "63": "Security violation",
-    "65": "PIN required for this amount", "75": "PIN locked after 3 wrong tries",
-    "81": "PIN encryption error", "94": "Duplicate message", "96": "System error",
+    "00": "Accepté", "14": "Carte inconnue ou invalide", "30": "Erreur de format",
+    "51": "Solde insuffisant", "54": "Carte expirée", "55": "Code PIN incorrect",
+    "57": "Bloqué par les réglages de votre carte", "59": "Bloqué : fraude suspectée",
+    "61": "Plafond journalier dépassé", "62": "Carte bloquée", "63": "Violation de sécurité",
+    "65": "Code PIN requis pour ce montant", "1A": "Confirmation 3-D Secure requise", "75": "Code PIN verrouillé après 3 erreurs",
+    "81": "Erreur de chiffrement du code PIN", "94": "Message en double", "96": "Erreur système",
 }
+
+
+def make_iban(account_number: str, bank: str = "011", city: str = "780") -> str:
+    """IBAN marocain VALIDE (donnees de test) : MA + cle IBAN + RIB de 24 chiffres
+    (banque 3, ville 3, compte 16, cle RIB 2). Les deux cles sont calculees (modulo 97)."""
+    body = f"{bank}{city}{account_number:0>16}"
+    rib = body + f"{97 - int(body) * 100 % 97:02d}"
+    check = 98 - int(rib + "221000") % 97            # M = 22, A = 10
+    iban = f"MA{check:02d}{rib}"
+    return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
 
 
 def local_now() -> datetime:
@@ -148,6 +160,9 @@ class Bank:
         self._n = 0
         self.on_dispute: Callable[[dict, bool], None] | None = None   # (ligne, c'etait moi)
         self.on_security: Callable[..., None] | None = None           # evenement de securite
+        # Extensions lot A (bankapp/features_customer.py) : regles de carte et beneficiaires.
+        self.customer_rules = None
+        self.transfer_guard: Callable[..., None] | None = None
 
     def _id(self, prefix: str) -> str:
         self._n += 1
@@ -158,8 +173,7 @@ class Bank:
                      kind: str = "current") -> Account:
         number = len(self.accounts) + 1
         account = Account(f"ACC-{number:04d}", user_id, label,
-                          f"MA64 0110 0000 0{number:04d} 0000 {secrets.randbelow(9000) + 1000} 00",
-                          balance, kind)
+                          make_iban(f"{secrets.randbelow(10**10):010d}{number:06d}"), balance, kind)
         self.accounts[account.id] = account
         self.statements[account.id] = []
         self.names[user_id] = name
@@ -185,7 +199,10 @@ class Bank:
 
     # --- annuaire utilise par le pipeline d'autorisation ---------------------------------------
     def card_for_token(self, token: str | None) -> BankCard | None:
-        return self._by_token.get(token) if token else None
+        card = self._by_token.get(token) if token else None
+        if card is None and self.customer_rules is not None:
+            card = self.customer_rules.card_for_virtual(token)      # carte virtuelle -> carte reelle
+        return card
 
     def merchant(self, merchant_id: str | None) -> Merchant | None:
         return self.world.merchants.get(merchant_id) if merchant_id else None
@@ -198,32 +215,37 @@ class Bank:
         abroad = bool(merchant and not online and merchant.country != HOME_COUNTRY)
 
         if card.status != "active":
-            return RC_RESTRICTED_CARD, {"issuer": "card frozen"}
+            return RC_RESTRICTED_CARD, {"issuer": "carte bloquée"}
         if online and not card.online_enabled:
-            return RC_NOT_PERMITTED, {"issuer": "online payments disabled by the cardholder"}
-        if abroad and not card.abroad_enabled:
-            return RC_NOT_PERMITTED, {"issuer": "payments abroad disabled by the cardholder"}
+            return RC_NOT_PERMITTED, {"issuer": "paiements en ligne désactivés par le porteur"}
+        rules = self.customer_rules     # carte virtuelle, categories, pays, 3-D Secure, voyage
+        refusal = rules.check(card, request, merchant, online, abroad) if rules else None
+        if refusal:
+            return refusal
+        travelling = bool(rules and abroad and rules.travelling(card.user_id, merchant.country))
+        if abroad and not card.abroad_enabled and not travelling:
+            return RC_NOT_PERMITTED, {"issuer": "paiements à l'étranger désactivés par le porteur"}
 
         if request.pin_block is not None:
             if card.pin_locked:
-                return RC_PIN_TRIES_EXCEEDED, {"issuer": "PIN locked"}
+                return RC_PIN_TRIES_EXCEEDED, {"issuer": "code PIN verrouillé"}
             if not self._pin_ok(card, request.pin_block):
                 card.pin_tries += 1
                 if card.pin_tries >= MAX_PIN_TRIES:
                     card.pin_locked = True
-                    return RC_PIN_TRIES_EXCEEDED, {"issuer": "PIN locked after 3 wrong tries"}
-                return RC_INCORRECT_PIN, {"issuer": f"wrong PIN ({card.pin_tries}/{MAX_PIN_TRIES})"}
+                    return RC_PIN_TRIES_EXCEEDED, {"issuer": "code PIN verrouillé après 3 erreurs"}
+                return RC_INCORRECT_PIN, {"issuer": f"code PIN incorrect ({card.pin_tries}/{MAX_PIN_TRIES})"}
             card.pin_tries = 0
         elif not online and request.amount > CONTACTLESS_LIMIT:
-            return RC_PIN_REQUIRED, {"issuer": "PIN required above the contactless limit"}
+            return RC_PIN_REQUIRED, {"issuer": "code PIN requis au-delà du plafond sans contact"}
 
         if request.amount > 0 and self.spent_today(card) + request.amount > card.daily_limit:
-            return RC_EXCEEDS_LIMIT, {"issuer": "daily card limit exceeded"}
+            return RC_EXCEEDS_LIMIT, {"issuer": "plafond journalier de la carte dépassé"}
         account = self.accounts[card.account_id]
         if request.amount > account.balance:
-            return RC_INSUFFICIENT_FUNDS, {"issuer": "insufficient funds"}
+            return RC_INSUFFICIENT_FUNDS, {"issuer": "solde insuffisant"}
         account.balance = round(account.balance - request.amount, 2)
-        return RC_APPROVED, {"issuer": "approved"}
+        return RC_APPROVED, {"issuer": "accepté"}
 
     def _pin_ok(self, card: BankCard, zone_pin_block: bytes) -> bool:
         """Dechiffre le PIN block (ZPK, dans le HSM) et compare la valeur de verification.
@@ -239,6 +261,7 @@ class Bank:
         today = self.clock().date().isoformat()
         return sum(-line["amount"] for line in self.statements[card.account_id]
                    if line.get("card") == card.card_id and line["status"] == "approved"
+                   and not line.get("reversed")              # paiement annule (message 0400)
                    and line["amount"] < 0 and line["ts"][:10] == today)
 
     # --- releve : alimente par le journal d'evenements de la passerelle ---------------------------
@@ -257,30 +280,31 @@ class Bank:
             event.get("channel"), decision=decision, seq=event.get("seq"),
             reasons=list(event.get("reasons") or []), terminal=event.get("terminal"))
         if decision == "DECLINE":
-            self.notify(card.user_id, "fraud", "Payment blocked",
-                        f"We blocked {line['amount_abs']:,.2f} MAD at {line['title']}: it looked "
-                        "like fraud. Your money did not move.", line["id"])
+            self.notify(card.user_id, "fraud", "Paiement bloqué",
+                        f"Nous avons bloqué {money(line['amount_abs'])} MAD chez {line['title']} : ce paiement "
+                        "ressemblait à une fraude. Votre argent n'a pas bougé.", line["id"])
         elif decision == "REVIEW" and approved:
             line["review"] = "pending"
-            self.notify(card.user_id, "review", "Did you make this payment?",
-                        f"{line['amount_abs']:,.2f} MAD at {line['title']} looks unusual. "
-                        "Please confirm it was you.", line["id"], needs_answer=True)
+            self.notify(card.user_id, "review", "Avez-vous fait ce paiement ?",
+                        f"{money(line['amount_abs'])} MAD chez {line['title']} : ce paiement semble inhabituel. "
+                        "Merci de confirmer que c'était bien vous.", line["id"], needs_answer=True)
         elif event.get("response_code") == RC_PIN_TRIES_EXCEEDED:
-            self.notify(card.user_id, "pin", "PIN locked",
-                        "3 wrong PIN tries on your card. Unlock it from the Card screen.",
+            self.notify(card.user_id, "pin", "Code PIN verrouillé",
+                        "3 codes PIN incorrects sur votre carte. Si ce n'était pas vous, bloquez votre "
+                        "carte. Sinon, déverrouillez le code depuis l'écran Carte.",
                         line["id"])
 
     def _line(self, card: BankCard, ts: datetime, merchant: Merchant | None, title: str,
               amount: float, approved: bool, rc: str, channel: str | None, *, decision=None,
               seq=None, reasons=None, terminal=None) -> dict:
-        place = "Online" if (merchant and merchant.online) or channel == "online" else (
+        place = "En ligne" if (merchant and merchant.online) or channel == "online" else (
             f"{merchant.city}, {merchant.country}" if merchant else "")
         line = {
             "id": self._id("TX"), "seq": seq, "ts": ts.isoformat(timespec="seconds"),
-            "kind": "card", "title": title or "Card payment", "place": place,
+            "kind": "card", "title": title or "Paiement par carte", "place": place,
             "amount": round(-amount, 2) if approved else 0.0, "amount_abs": round(abs(amount), 2),
             "status": "approved" if approved else "declined", "rc": rc,
-            "reason": RC_TEXT.get(rc, f"Refused (code {rc})"), "decision": decision,
+            "reason": RC_TEXT.get(rc, f"Refusé (code {rc})"), "decision": decision,
             "reasons": reasons or [], "review": None, "card": card.card_id,
             "last4": card.last4, "channel": channel, "mcc": merchant.mcc if merchant else None,
             "terminal": terminal,
@@ -316,14 +340,20 @@ class Bank:
 
     def notify_card_owner(self, card_id: str, title: str, body: str) -> None:
         card = self.cards.get(card_id)
-        if card:
-            self.notify(card.user_id, "card", title, body)
+        if card is None:
+            return
+        # La banque vient peut-etre de prevenir le client pour le meme incident (code PIN
+        # verrouille) : une seule notification suffit.
+        notes = self.notifications.get(card.user_id) or []
+        if notes and notes[-1].kind == "pin" and not notes[-1].read:
+            return
+        self.notify(card.user_id, "card", title, body)
 
     # --- "c'etait bien vous ?" -----------------------------------------------------------------------
     def answer_review(self, user_id: str, line_id: str, mine: bool) -> dict:
         found = self.find_line(user_id, line_id)
         if not found or found[1].get("review") != "pending":
-            raise BankError("Nothing to confirm for this payment", "not_found")
+            raise BankError("Rien à confirmer pour ce paiement", "not_found")
         account, line = found
         for note in self.notifications[user_id]:
             if note.statement_id == line_id:
@@ -335,12 +365,12 @@ class Bank:
             account.balance = round(account.balance + line["amount_abs"], 2)
             self.statements[account.id].append({
                 "id": self._id("TX"), "seq": None, "ts": self.clock().isoformat(timespec="seconds"),
-                "kind": "refund", "title": f"Refund: disputed payment at {line['title']}",
+                "kind": "refund", "title": f"Remboursement : paiement contesté chez {line['title']}",
                 "place": "", "amount": line["amount_abs"], "amount_abs": line["amount_abs"],
-                "status": "approved", "rc": "00", "reason": "Refunded", "decision": None,
+                "status": "approved", "rc": "00", "reason": "Remboursé", "decision": None,
                 "reasons": [], "review": None, "card": line["card"], "last4": line["last4"],
                 "channel": None, "mcc": None, "terminal": None})
-            self.freeze(line["card"], "You reported a payment you did not make")
+            self.freeze(line["card"], "Vous avez signalé un paiement que vous n'avez pas fait")
         if self.on_dispute:
             self.on_dispute(line, mine)
         return line
@@ -349,7 +379,7 @@ class Bank:
     def owned_card(self, user_id: str, card_id: str) -> BankCard:
         card = self.cards.get(card_id)
         if card is None or card.user_id != user_id:
-            raise BankError("Card not found", "not_found")   # meme message : pas d'enumeration
+            raise BankError("Carte introuvable", "not_found")   # meme message : pas d'enumeration
         return card
 
     def freeze(self, card_id: str, reason: str) -> bool:
@@ -357,9 +387,9 @@ class Bank:
         if card is None or card.status == "frozen":
             return False
         card.status, card.freeze_reason = "frozen", reason
-        self.notify(card.user_id, "card", "Card frozen",
-                    f"Your card ending {card.last4} is frozen: {reason}. "
-                    "Unfreeze it from the Card screen when you are sure it is safe.")
+        self.notify(card.user_id, "card", "Carte bloquée",
+                    f"Votre carte se terminant par {card.last4} est bloquée : {reason}. "
+                    "Débloquez-la depuis l'écran Carte quand vous êtes sûr qu'il n'y a plus de risque.")
         return True
 
     def unfreeze(self, card: BankCard) -> None:
@@ -373,21 +403,21 @@ class Bank:
             card.abroad_enabled = abroad
         if daily_limit is not None:
             if not 100 <= daily_limit <= 50_000:
-                raise BankError("Daily limit must be between 100 and 50,000 MAD")
+                raise BankError("Le plafond journalier doit être compris entre 100 et 50 000 MAD")
             card.daily_limit = float(daily_limit)
 
     def change_pin(self, card: BankCard, current: str, new: str) -> None:
         if card.pin_locked:
-            raise BankError("PIN is locked. Unlock it first.", "pin_locked")
+            raise BankError("Le code PIN est verrouillé. Déverrouillez-le d'abord.", "pin_locked")
         if not (new.isdigit() and 4 <= len(new) <= 6):
-            raise BankError("The new PIN must have 4 to 6 digits")
+            raise BankError("Le nouveau code PIN doit contenir de 4 à 6 chiffres")
         if len(set(new)) == 1 or new in ("1234", "0000", "4321", "123456"):
-            raise BankError("This PIN is too easy to guess")
+            raise BankError("Ce code PIN est trop facile à deviner")
         if not hmac.compare_digest(self._pvv(card.token, current), card.pvv):
             card.pin_tries += 1
             if card.pin_tries >= MAX_PIN_TRIES:
                 card.pin_locked = True
-            raise BankError("Current PIN is wrong", "wrong_pin")
+            raise BankError("Le code PIN actuel est incorrect", "wrong_pin")
         card.pvv, card.pin_tries = self._pvv(card.token, new), 0
 
     def unlock_pin(self, card: BankCard) -> None:
@@ -398,13 +428,15 @@ class Bank:
                        label: str) -> dict:
         source, target = self.accounts.get(source_id), self.accounts.get(target_id)
         if source is None or source.user_id != user_id or target is None or source is target:
-            raise BankError("Account not found", "not_found")
+            raise BankError("Compte introuvable", "not_found")
         if not 1 <= amount <= 100_000 or round(amount, 2) != amount:
-            raise BankError("Amount must be between 1 and 100,000 MAD")
+            raise BankError("Le montant doit être compris entre 1 et 100 000 MAD")
         if amount > source.balance:
-            raise BankError("Insufficient funds", "insufficient_funds")
+            raise BankError("Solde insuffisant", "insufficient_funds")
+        if self.transfer_guard:
+            self.transfer_guard(user_id, source, target, amount)
         payload = {"source": source.id, "target": target.id, "amount": amount,
-                   "label": label.strip()[:60] or "Transfer"}
+                   "label": label.strip()[:60] or "Virement"}
         own = target.user_id == user_id
         if own or amount < OTP_THRESHOLD:
             return {"status": "done", "line": self._execute_transfer(payload)}
@@ -413,33 +445,34 @@ class Bank:
                               f"{amount:.2f}|{source.id}|{target.id}", payload,
                               self.clock() + OTP_TTL)
         self.challenges[challenge.id] = challenge
-        self.notify(user_id, "otp", "Confirmation code",
-                    f"Code {code} to send {amount:,.2f} MAD to {self.names[target.user_id]}. "
-                    "Valid 2 minutes. Never share it.", code=code)
+        self.notify(user_id, "otp", "Code de confirmation",
+                    f"Code {code} pour envoyer {money(amount)} MAD à {self.names[target.user_id]}. "
+                    "Valable 2 minutes. Ne le communiquez jamais.", code=code)
         return {"status": "otp_required", "challenge": challenge.id,
                 "expires_in": int(OTP_TTL.total_seconds())}
 
     def confirm_transfer(self, user_id: str, challenge_id: str, code: str) -> dict:
         challenge = self.challenges.get(challenge_id)
         if challenge is None or challenge.user_id != user_id:
-            raise BankError("Confirmation expired. Start the transfer again.", "expired")
+            raise BankError("Confirmation expirée. Recommencez le virement.", "expired")
         if self.clock() > challenge.expires:
             del self.challenges[challenge_id]
-            raise BankError("Confirmation expired. Start the transfer again.", "expired")
+            raise BankError("Confirmation expirée. Recommencez le virement.", "expired")
         if not hmac.compare_digest(code.strip(), challenge.code):
             challenge.tries += 1
             if self.on_security:
                 self.on_security(reason="OTP_FAILED", user=user_id,
-                                 detail=f"wrong code {challenge.tries}/{OTP_MAX_TRIES}")
+                                 detail=f"code incorrect {challenge.tries}/{OTP_MAX_TRIES}")
             if challenge.tries >= OTP_MAX_TRIES:
                 del self.challenges[challenge_id]
-                raise BankError("Too many wrong codes. The transfer was cancelled.", "cancelled")
-            raise BankError(f"Wrong code ({OTP_MAX_TRIES - challenge.tries} tries left)",
+                raise BankError("Trop de codes incorrects. Le virement a été annulé.", "cancelled")
+            left = OTP_MAX_TRIES - challenge.tries
+            raise BankError(f"Code incorrect ({left} essai{'s' if left > 1 else ''} restant{'s' if left > 1 else ''})",
                             "wrong_code")
         del self.challenges[challenge_id]      # usage unique
         source = self.accounts[challenge.payload["source"]]
         if challenge.payload["amount"] > source.balance:
-            raise BankError("Insufficient funds", "insufficient_funds")
+            raise BankError("Solde insuffisant", "insufficient_funds")
         return {"status": "done", "line": self._execute_transfer(challenge.payload)}
 
     def _execute_transfer(self, payload: dict) -> dict:
@@ -452,12 +485,12 @@ class Bank:
             entry = {"id": self._id("TX"), "seq": None, "ts": now, "kind": "transfer",
                      "title": title, "place": payload["label"], "amount": round(signed, 2),
                      "amount_abs": amount, "status": "approved", "rc": "00",
-                     "reason": "Transfer", "decision": None, "reasons": [], "review": None,
+                     "reason": "Virement", "decision": None, "reasons": [], "review": None,
                      "card": None, "last4": None, "channel": None, "mcc": None, "terminal": None}
             self.statements[account.id].append(entry)
             return entry
 
         same_owner = source.user_id == target.user_id
-        out = line(source, -amount, f"Transfer to {target.label if same_owner else self.names[target.user_id]}")
-        line(target, amount, f"Transfer from {source.label if same_owner else self.names[source.user_id]}")
+        out = line(source, -amount, f"Virement vers {target.label if same_owner else self.names[target.user_id]}")
+        line(target, amount, f"Virement de {source.label if same_owner else self.names[source.user_id]}")
         return out

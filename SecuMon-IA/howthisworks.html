@@ -1,0 +1,643 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>How SecuBank Works</title>
+<style>
+/* Layout: one reading column of stacked diagrams. Each section is a picture first, words second.
+   Colors and type are the SecuBank app's own tokens (frontend/src/styles.css). */
+:root {
+  --bg: #f4f5f7; --surface: #ffffff; --fill: #eef0f3; --text: #101318; --text-2: #5c6370;
+  --text-3: #8a909b; --border: #e2e4e9; --accent: #0b5cd5; --accent-bg: #e8f0fc; --on-accent: #ffffff;
+  --green: #0f7a3d; --green-bg: #e4f4ea; --red: #c0271f; --red-bg: #fbe7e5;
+  --amber: #8f5300; --amber-bg: #fdf1d3; --plastic: #16181d; --on-plastic: #f1f2f4;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e0f11; --surface: #17191c; --fill: #22252a; --text: #f1f2f4; --text-2: #a0a6b0;
+    --text-3: #737a85; --border: #2a2d33; --accent: #5b9dff; --accent-bg: #15263f; --on-accent: #08101d;
+    --green: #4ccb7f; --green-bg: #12301f; --red: #ff6b63; --red-bg: #3a1614;
+    --amber: #f0b23e; --amber-bg: #33270b; --plastic: #25282e; --on-plastic: #f1f2f4; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e0f11; --surface: #17191c; --fill: #22252a; --text: #f1f2f4; --text-2: #a0a6b0;
+  --text-3: #737a85; --border: #2a2d33; --accent: #5b9dff; --accent-bg: #15263f; --on-accent: #08101d;
+  --green: #4ccb7f; --green-bg: #12301f; --red: #ff6b63; --red-bg: #3a1614;
+  --amber: #f0b23e; --amber-bg: #33270b; --plastic: #25282e; --on-plastic: #f1f2f4; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+h1, h2, h3, p, ol, ul, dl, dd { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+.page { max-width: 1040px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 56px; }
+section { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.1; letter-spacing: -0.02em; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 22px; letter-spacing: -0.01em; font-weight: 700; text-wrap: balance; }
+h3 { font-size: 13px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.06em; }
+.lede { font-size: 17px; color: var(--text-2); max-width: 62ch; }
+.sub { color: var(--text-2); max-width: 65ch; }
+.mono { font-family: var(--mono); font-size: 0.9em; }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* header */
+.top { gap: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text-2); }
+.brand i { width: 26px; height: 18px; border-radius: 4px; background: var(--plastic); position: relative; display: block; }
+.brand i::after { content: ""; position: absolute; left: 4px; top: 5px; width: 6px; height: 5px; border-radius: 1px; background: var(--amber-bg); }
+.three { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.three li { border-top: 2px solid var(--text); padding-top: 10px; }
+.three b { display: block; }
+.three span { color: var(--text-2); }
+
+/* diagram primitives */
+.diagram { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.lane { display: flex; flex-direction: column; gap: 8px; }
+.flow { display: flex; align-items: stretch; gap: 6px; }
+.node { flex: 1 1 0; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.node b { font-size: 14px; }
+.node span { font-size: 13px; color: var(--text-2); }
+.node code { font-family: var(--mono); font-size: 12px; color: var(--accent); overflow-wrap: anywhere; }
+.node.key { background: var(--plastic); border-color: var(--plastic); color: var(--on-plastic); }
+.node.key span { color: var(--on-plastic); opacity: 0.75; }
+.node.key code { color: var(--on-plastic); }
+.arrow { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-3); font-size: 11px; font-family: var(--mono); min-width: 22px; text-align: center; }
+.arrow::after { content: "\2192"; font-size: 18px; line-height: 1; color: var(--text-2); }
+.side { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.loop { font-size: 13px; color: var(--text-2); border-left: 2px solid var(--border); padding-left: 10px; }
+@media (max-width: 760px) {
+  .flow { flex-direction: column; }
+  .arrow { flex-direction: row; gap: 8px; min-height: 22px; }
+  .arrow::after { content: "\2193"; }
+}
+
+/* guards */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { font: inherit; font-size: 14px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.chips button:hover { border-color: var(--text-3); }
+.chips button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.verdict { font-weight: 600; padding: 10px 12px; border-radius: 8px; }
+.verdict.ok { background: var(--green-bg); color: var(--green); }
+.verdict.no { background: var(--red-bg); color: var(--red); }
+.verdict small { display: block; font-weight: 400; font-size: 14px; color: var(--text); }
+.guards { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.guards li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; padding: 10px 14px; border-top: 1px solid var(--border); }
+.guards li:first-child { border-top: 0; }
+.guards .n { font-family: var(--mono); font-size: 13px; color: var(--text-3); }
+.guards .q { color: var(--text-2); font-size: 14px; display: block; }
+.guards .s { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.guards li[data-s="pass"] .s { background: var(--green-bg); color: var(--green); }
+.guards li[data-s="stop"] { background: var(--red-bg); }
+.guards li[data-s="stop"] .s { background: var(--red); color: var(--surface); }
+.guards li[data-s="skip"] { opacity: 0.5; }
+.guards li[data-s="skip"] .s { background: var(--fill); color: var(--text-2); }
+
+/* stack */
+.stack { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+.layer { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.layer dl { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 6px 12px; font-size: 14px; }
+.layer dt { font-family: var(--mono); font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }
+.layer dd { color: var(--text-2); }
+
+/* file names */
+.node code.f { color: var(--text-2); }
+.node.key code.f { color: var(--on-plastic); opacity: 0.75; }
+.guards code { display: block; font-family: var(--mono); font-size: 12px; color: var(--accent); overflow-wrap: anywhere; margin-top: 2px; }
+.layer dd code { display: block; font-family: var(--mono); font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; margin-top: 2px; }
+.layer.files { gap: 8px; }
+.layer.files h3 { font-family: var(--mono); font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text); overflow-wrap: anywhere; }
+.layer.files .what { font-size: 14px; color: var(--text-2); }
+.layer.files dl { grid-template-columns: minmax(0, 10.5em) minmax(0, 1fr); }
+.tag { align-self: flex-start; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; }
+.tag.live { background: var(--green-bg); color: var(--green); }
+.tag.gen { background: var(--amber-bg); color: var(--amber); }
+.tag.off { background: var(--fill); color: var(--text-2); }
+.keyline { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 14px; color: var(--text-2); align-items: center; }
+.keyline li { display: flex; gap: 6px; align-items: center; }
+
+/* ai */
+.ai { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.out { border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+.out b { display: block; font-family: var(--mono); font-size: 13px; letter-spacing: 0.04em; }
+.out.g { background: var(--green-bg); } .out.g b { color: var(--green); }
+.out.a { background: var(--amber-bg); } .out.a b { color: var(--amber); }
+.out.r { background: var(--red-bg); } .out.r b { color: var(--red); }
+.bar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.bar i { display: block; }
+.bar .g { background: var(--green); } .bar .a { background: var(--amber); } .bar .r { background: var(--red); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; color: var(--text-2); }
+.legend li::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+.legend b { color: var(--text); }
+
+/* real / pretend, run */
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.two > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.two li { padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.term { background: var(--plastic); color: var(--on-plastic); border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 13px; overflow-x: auto; white-space: pre; }
+.tablewrap.wrap td { white-space: normal; min-width: 11em; }
+.tablewrap.wrap td:first-child { font-weight: 600; }
+.steps { counter-reset: st; display: flex; flex-direction: column; gap: 28px; }
+.steps > li { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.steps > li > h3 { text-transform: none; letter-spacing: 0; font-size: 17px; color: var(--text); }
+.steps > li > h3::before { counter-increment: st; content: counter(st) ". "; color: var(--text-3); }
+.steps code { font-family: var(--mono); font-size: 0.9em; color: var(--accent); overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.facts li { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--text-2); }
+.facts b { display: block; font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+.bullets { list-style: disc; padding-left: 20px; color: var(--text-2); max-width: 70ch; display: flex; flex-direction: column; gap: 4px; }
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 14px; border-top: 1px solid var(--border); white-space: nowrap; }
+tr:first-child th { border-top: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); font-weight: 600; }
+</style>
+
+<div class="page">
+
+<section class="top">
+  <div class="brand"><i></i>SecuBank · SecuMon-IA</div>
+  <h1>How a card payment gets past thirteen guards</h1>
+  <p class="lede">SecuMon-IA is a security gateway that sits between shop terminals and the bank. SecuBank is a test bank built around it, so you can pay, attack and watch the alarms. The money and people are fake. The cryptography and the AI models are real.</p>
+  <ul class="three">
+    <li><b>Pay as a customer</b><span>and see every check your payment went through.</span></li>
+    <li><b>Attack as a thief</b><span>with 22 ready-made attacks, each one really sent.</span></li>
+    <li><b>Watch as an analyst</b><span>in the security room, where alerts arrive live.</span></li>
+  </ul>
+</section>
+
+<section>
+  <h2>The big picture</h2>
+  <p class="sub">A payment travels left to right. Everything the gateway sees is written to a log, and the security room reads that log.</p>
+  <div class="diagram">
+    <div class="lane">
+      <h3>The payment path</h3>
+      <div class="flow">
+        <div class="node"><b>Bank app</b><span>Phone or computer screens</span><code>React + Vite</code><code class="f">frontend/src/</code></div>
+        <div class="arrow">HTTP</div>
+        <div class="node"><b>Bank web server</b><span>Sign-in, accounts, cards</span><code>FastAPI + Uvicorn</code><code class="f">bankapp/api.py</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>Shop terminal</b><span>Simulated card machine</span><code>ISO 8583 message</code><code class="f">bankapp/terminals.py</code></div>
+        <div class="arrow">TLS 1.3</div>
+        <div class="node key"><b>Gateway</b><span>13 checks in a row</span><code>secumon/gateway/server.py</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>Issuer bank</b><span>PIN, balance, card frozen?</span><code>bankapp/bank.py</code></div>
+      </div>
+    </div>
+    <div class="lane">
+      <h3>What the gateway leans on</h3>
+      <div class="side">
+        <div class="node"><b>HSM, the key safe</b><span>Uses secret keys, never shows them</span><code>PKCS#11 / software stand-in</code><code class="f">secumon/hsm/software.py</code></div>
+        <div class="node"><b>Fraud AI</b><span>Two models give a suspicion score</span><code>LightGBM + Isolation Forest</code><code class="f">secumon/fraud/scorer.py</code></div>
+        <div class="node"><b>Short-term memory</b><span>Seen messages, rate counters, banned list</span><code>Redis / in-memory</code><code class="f">secumon/gateway/memstore.py</code></div>
+      </div>
+    </div>
+    <div class="lane">
+      <h3>The security room</h3>
+      <div class="flow">
+        <div class="node"><b>Event log</b><span>Tamper-proof diary</span><code>hash chain</code><code class="f">secumon/gateway/events.py</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>Intrusion detection</b><span>Rules and a behaviour model</span><code>secumon/ids/detector.py</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>SOC console</b><span>Alerts and cases for a human</span><code>secumon/soc/center.py</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>Response agent</b><span>Acts on serious alerts by itself</span><code>secumon/agent/responder.py</code></div>
+      </div>
+      <p class="loop">The agent can quarantine a terminal or freeze a card. That feeds back into the gateway's banned list, and the analyst can undo it.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Thirteen guards, one payment</h2>
+  <p class="sub">The message stops at the first guard that says no. Pick a scenario to see where it ends. Under each guard is the file that does the check; <span class="mono">secumon/gateway/server.py</span> calls them in this order.</p>
+  <div class="chips" id="chips" role="group" aria-label="Scenario"></div>
+  <p class="verdict" id="verdict" aria-live="polite"></p>
+  <ol class="guards" id="guards"></ol>
+</section>
+
+<section>
+  <h2>Where everything lives</h2>
+  <p class="sub">Every folder and file, with the job it does. All paths start from <span class="mono">SecuMon-IA/</span>.</p>
+  <ul class="keyline">
+    <li><span class="tag live">Runs in the demo</span>loaded when you start SecuBank</li>
+    <li><span class="tag gen">Created on first start</span>not in Git</li>
+    <li><span class="tag off">Not used by the demo</span>study, tests, standalone tools</li>
+  </ul>
+  <div class="stack">
+    <div class="layer files"><h3>bankapp/</h3><span class="tag live">Runs in the demo</span><p class="what">The test bank. Started by <span class="mono">python -m bankapp</span>.</p><dl>
+      <dt>__main__.py</dt><dd>Entry point. Starts the web server on port 8000.</dd>
+      <dt>state.py</dt><dd>Builds everything in one process: gateway, HSM, AI, IDS, SOC, bank.</dd>
+      <dt>api.py</dt><dd>Every web address the screens call. Also serves the built screens.</dd>
+      <dt>auth.py</dt><dd>Passwords (bcrypt), sign-in tickets (JWT), lock after failed tries.</dd>
+      <dt>bank.py</dt><dd>The issuer bank: accounts, cards, PIN check, balance, transfers.</dd>
+      <dt>terminals.py</dt><dd>The simulated card machines. Builds and sends real messages.</dd>
+      <dt>payments.py</dt><dd>Runs one payment and builds the 13-step trace you see on screen.</dd>
+      <dt>scenarios.py</dt><dd>The 22 attacks of the attack lab.</dd>
+      <dt>catalog.py</dt><dd>The fictional customers, shops and terminals.</dd>
+      <dt>pki.py</dt><dd>Creates the test certificates.</dd>
+    </dl></div>
+    <div class="layer files"><h3>frontend/</h3><span class="tag live">Runs in the demo</span><p class="what">The screens. Built once into <span class="mono">frontend/dist/</span>, which the bank server hands out.</p><dl>
+      <dt>src/main.jsx</dt><dd>Starts React.</dd>
+      <dt>src/App.jsx</dt><dd>Navigation, and which screens each role gets.</dd>
+      <dt>src/api.js</dt><dd>All calls to the bank server.</dd>
+      <dt>src/styles.css</dt><dd>Colors, type and layout.</dd>
+      <dt>src/labels.js</dt><dd>Text for codes and statuses.</dd>
+      <dt>src/pages/</dt><dd>Customer: Login, Home, Pay, Cards, Transfer, Inbox. Analyst: Lab, Soc, SocAlerts, Reviews, System.</dd>
+      <dt>src/components/</dt><dd>Trace (the 13 steps), Activity, Icon.</dd>
+      <dt>public/</dt><dd>App icon and web manifest.</dd>
+      <dt>index.html, vite.config.js, package.json</dt><dd>Vite build setup.</dd>
+    </dl></div>
+    <div class="layer files"><h3>secumon/gateway/</h3><span class="tag live">Runs in the demo</span><p class="what">The gateway: the thirteen guards.</p><dl>
+      <dt>server.py</dt><dd>Reads each message and calls the guards in order.</dd>
+      <dt>tls.py</dt><dd>TLS 1.3 with a certificate on both sides.</dd>
+      <dt>blocklist.py</dt><dd>The quarantine (banned list).</dd>
+      <dt>ratelimit.py</dt><dd>Counts messages per second per terminal.</dd>
+      <dt>replay.py</dt><dd>Refuses repeated or stale messages.</dd>
+      <dt>tokenization.py</dt><dd>Swaps the card number for an FF3-1 token.</dd>
+      <dt>events.py</dt><dd>Writes the hash-chained event log.</dd>
+      <dt>memstore.py</dt><dd>In-memory stand-in for Redis.</dd>
+    </dl></div>
+    <div class="layer files"><h3>secumon/iso8583/</h3><span class="tag live">Runs in the demo</span><p class="what">The payment message format.</p><dl>
+      <dt>messages.py</dt><dd>Builds, encodes and decodes messages. Luhn check.</dd>
+      <dt>mac.py</dt><dd>Makes and checks the AES-CMAC seal.</dd>
+    </dl></div>
+    <div class="layer files"><h3>secumon/hsm/</h3><span class="tag live">Runs in the demo</span><p class="what">The key safe.</p><dl>
+      <dt>software.py</dt><dd>The software HSM the demo uses.</dd>
+      <dt>pinblock.py</dt><dd>ISO 9564 PIN block: lock, unlock, translate.</dd>
+      <dt>hsm.py</dt><dd>The real PKCS#11 version (SoftHSM2). The demo only borrows its key names.</dd>
+      <dt>provision.py, selftest.py, keys.py</dt><dd>Key ceremony and self-test for SoftHSM2. Not used by the demo.</dd>
+    </dl></div>
+    <div class="layer files"><h3>secumon/fraud/</h3><span class="tag live">Runs in the demo</span><p class="what">Fraud AI at payment time.</p><dl>
+      <dt>pipeline.py</dt><dd>Token to card, features, score, decision, then the issuer bank.</dd>
+      <dt>features.py</dt><dd>Computes the 32 behaviour numbers live.</dd>
+      <dt>scorer.py</dt><dd>Trains or loads the two models and scores a payment, with reasons.</dd>
+      <dt>synthetic.py</dt><dd>Invents the 600 customers used for training.</dd>
+    </dl></div>
+    <div class="layer files"><h3>secumon/ml/</h3><span class="tag live">Runs in the demo</span><p class="what">Model code shared with the notebooks.</p><dl>
+      <dt>decision.py</dt><dd>Turns two scores into APPROVE, REVIEW or DECLINE.</dd>
+      <dt>models/anomaly.py</dt><dd>Engine A, the Isolation Forest.</dd>
+      <dt>models/dataset.py</dt><dd>Prepares training data for engine B.</dd>
+      <dt>features/gold.py</dt><dd>The list of features, one row per payment.</dd>
+      <dt>features/velocity.py, context.py</dt><dd>Offline (DuckDB) versions of the features.</dd>
+      <dt>data/ibm.py, geo.py</dt><dd>Cleaning of the IBM dataset. Notebooks only.</dd>
+    </dl></div>
+    <div class="layer files"><h3>secumon/ids/ · soc/ · agent/</h3><span class="tag live">Runs in the demo</span><p class="what">The security room.</p><dl>
+      <dt>ids/detector.py</dt><dd>Rules that turn log events into alerts.</dd>
+      <dt>ids/behaviour.py</dt><dd>A model of normal terminal activity.</dd>
+      <dt>soc/center.py</dt><dd>Alerts, review queue and cases for the analyst.</dd>
+      <dt>agent/responder.py</dt><dd>Playbooks: quarantine a terminal, freeze a card.</dd>
+    </dl></div>
+    <div class="layer files"><h3>config/ · scripts/ · root</h3><span class="tag live">Runs in the demo</span><p class="what">Settings and start-up.</p><dl>
+      <dt>config/decision.yaml</dt><dd>The three fraud thresholds.</dd>
+      <dt>scripts/run_bankapp.sh</dt><dd>One command: install, build screens, start.</dd>
+      <dt>requirements.txt</dt><dd>Python packages.</dd>
+      <dt>.env.example</dt><dd>Settings for the standalone gateway (Redis, SoftHSM2).</dd>
+      <dt>README.md, howthisworks.md</dt><dd>Documentation.</dd>
+    </dl></div>
+    <div class="layer files"><h3>data/processed/bankapp/</h3><span class="tag gen">Created on first start</span><p class="what">Written by the program. Ignored by Git, safe to delete.</p><dl>
+      <dt>pki/</dt><dd>Test certificates: ca/, gateway/, terminals/, rogue/.</dd>
+      <dt>models/lgbm.txt</dt><dd>Trained engine B.</dd>
+      <dt>models/isolation_forest.joblib</dt><dd>Trained engine A.</dd>
+      <dt>models/meta.json</dt><dd>Training details for the two models.</dd>
+      <dt>events.jsonl</dt><dd>The event log, one line per event.</dd>
+    </dl></div>
+    <div class="layer files"><h3>.venv/ · frontend/dist/ · frontend/node_modules/</h3><span class="tag gen">Created on first start</span><p class="what">Made by the run script. Ignored by Git.</p><dl>
+      <dt>.venv/</dt><dd>The Python environment.</dd>
+      <dt>frontend/node_modules/</dt><dd>The JavaScript packages.</dd>
+      <dt>frontend/dist/</dt><dd>The built screens the browser receives.</dd>
+    </dl></div>
+    <div class="layer files"><h3>secumon/simulator/ · notebooks/ · tests/</h3><span class="tag off">Not used by the demo</span><p class="what">Useful, but the running demo never loads them.</p><dl>
+      <dt>secumon/simulator/</dt><dd>Command-line terminals and flood tool. The demo uses bankapp/terminals.py.</dd>
+      <dt>scripts/generate_pki.sh</dt><dd>Shell version of bankapp/pki.py.</dd>
+      <dt>notebooks/</dt><dd>Steps 02 to 10: the study on the IBM dataset.</dd>
+      <dt>docs/figures/</dt><dd>Two charts from the notebooks.</dd>
+      <dt>tests/</dt><dd>The pytest files, one per module.</dd>
+      <dt>data/raw/</dt><dd>Empty. Place for the IBM dataset.</dd>
+    </dl></div>
+  </div>
+</section>
+
+<section>
+  <h2>The technologies</h2>
+  <p class="sub">Grouped by the job they do. The left column is the name you will meet in the code. The grey line is the file where it is used.</p>
+  <div class="stack">
+    <div class="layer"><h3>Screens</h3><dl>
+      <dt>React 18</dt><dd>Builds the customer app and the analyst console.<code>frontend/src/App.jsx</code></dd>
+      <dt>Vite 6</dt><dd>Bundles the screens into files the server hands out.<code>frontend/vite.config.js</code></dd>
+      <dt>Web manifest</dt><dd>Lets the app be added to a phone home screen.<code>frontend/public/manifest.webmanifest</code></dd>
+    </dl></div>
+    <div class="layer"><h3>Bank server</h3><dl>
+      <dt>Python 3.11+</dt><dd>The language of everything behind the screens.<code>requirements.txt</code></dd>
+      <dt>FastAPI</dt><dd>The web API the screens talk to.<code>bankapp/api.py</code></dd>
+      <dt>bcrypt</dt><dd>Scrambles passwords so a stolen database is useless.<code>bankapp/auth.py</code></dd>
+      <dt>JWT</dt><dd>A sign-in ticket that expires after 30 minutes.<code>bankapp/auth.py</code></dd>
+    </dl></div>
+    <div class="layer"><h3>Payment messages</h3><dl>
+      <dt>ISO 8583</dt><dd>The worldwide format for "card X pays amount Y".<code>secumon/iso8583/messages.py</code></dd>
+      <dt>Mutual TLS 1.3</dt><dd>Both sides show a certificate, then talk encrypted.<code>secumon/gateway/tls.py, bankapp/pki.py</code></dd>
+      <dt>AES-CMAC</dt><dd>A seal on each message. Change one digit and it breaks.<code>secumon/iso8583/mac.py</code></dd>
+      <dt>Luhn</dt><dd>A spelling check for card numbers.<code>secumon/iso8583/messages.py</code></dd>
+    </dl></div>
+    <div class="layer"><h3>Secrets</h3><dl>
+      <dt>HSM</dt><dd>A safe for keys, reached through PKCS#11 (SoftHSM2).<code>secumon/hsm/hsm.py, software.py</code></dd>
+      <dt>ISO 9564 PIN block</dt><dd>The PIN stays locked from terminal to bank.<code>secumon/hsm/pinblock.py</code></dd>
+      <dt>FF3-1 tokens</dt><dd>Card numbers are replaced by look-alike fakes.<code>secumon/gateway/tokenization.py</code></dd>
+      <dt>TAK TPK ZPK PVK</dt><dd>Four keys, one job each.<code>secumon/hsm/software.py, bankapp/terminals.py</code></dd>
+    </dl></div>
+    <div class="layer"><h3>Fraud AI</h3><dl>
+      <dt>LightGBM</dt><dd>Learned from labelled past fraud.<code>secumon/fraud/scorer.py</code></dd>
+      <dt>Isolation Forest</dt><dd>Flags anything unusual (scikit-learn).<code>secumon/ml/models/anomaly.py</code></dd>
+      <dt>DuckDB, pandas</dt><dd>Turn raw payments into 32 behaviour numbers.<code>secumon/ml/features/, secumon/fraud/features.py</code></dd>
+      <dt>SHAP reasons</dt><dd>Say why a payment looked suspicious.<code>secumon/fraud/scorer.py</code></dd>
+    </dl></div>
+    <div class="layer"><h3>Watching and testing</h3><dl>
+      <dt>Hash chain</dt><dd>Each log line seals the one before it.<code>secumon/gateway/events.py</code></dd>
+      <dt>IDS rules</dt><dd>"If this happens three times, ring louder."<code>secumon/ids/detector.py</code></dd>
+      <dt>Playbooks</dt><dd>Written instructions the response agent follows.<code>secumon/agent/responder.py</code></dd>
+      <dt>pytest</dt><dd>160 automated tests.<code>tests/</code></dd>
+    </dl></div>
+  </div>
+</section>
+
+<section>
+  <h2>How the fraud AI decides</h2>
+  <p class="sub">The AI never sees the card number. It looks at behaviour: amount, time, distance from home, speed since the last shop, how busy the card suddenly is.</p>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><b>One payment</b><span>32 numbers about behaviour</span><code>secumon/fraud/features.py</code></div>
+      <div class="arrow"></div>
+      <div class="ai" style="flex: 2 1 0;">
+        <div class="node"><b>Engine B: the student</b><span>Studied old fraud cases. Good at fraud it has seen before.</span><code>LightGBM, score 0 to 1</code><code class="f">data/processed/bankapp/models/lgbm.txt</code></div>
+        <div class="node"><b>Engine A: the watchman</b><span>Only knows what normal looks like. Reacts to new tricks.</span><code>Isolation Forest</code><code class="f">data/processed/bankapp/models/isolation_forest.joblib</code></div>
+      </div>
+      <div class="arrow"></div>
+      <div class="node key"><b>Decision</b><span>Three thresholds from a settings file</span><code>config/decision.yaml</code><code class="f">secumon/ml/decision.py</code></div>
+    </div>
+    <div class="outcomes">
+      <div class="out g"><b>APPROVE</b>Nothing looks odd. The payment goes on to the bank.</div>
+      <div class="out a"><b>REVIEW</b>Allowed, but the analyst gets a case and the customer is asked "Did you make this payment?"</div>
+      <div class="out r"><b>DECLINE</b>Engine B is very sure. Refused with code 59.</div>
+    </div>
+  </div>
+  <h3>What happened to 253 test frauds the models had never seen</h3>
+  <div class="bar" role="img" aria-label="71 percent refused, 7 percent sent to review, 22 percent missed">
+    <i class="g" style="flex: 71"></i><i class="a" style="flex: 7"></i><i class="r" style="flex: 22"></i>
+  </div>
+  <ul class="legend num">
+    <li style="--c: var(--green)"><b>71%</b> refused outright (180)</li>
+    <li style="--c: var(--amber)"><b>7%</b> sent to review (17)</li>
+    <li style="--c: var(--red)"><b>22%</b> missed (56)</li>
+  </ul>
+  <p class="sub">Only 16 of 19,777 honest payments were refused by mistake. The data is synthetic, so these numbers describe the demo world. The missed frauds are why the other layers exist: PIN counter, card limits, the confirmation question.</p>
+</section>
+
+<section>
+  <h2>How the machine learning was built</h2>
+  <p class="sub">The study was done once, on a large public dataset, in the notebooks. The reusable code lives in <span class="mono">secumon/ml/</span>. Data moves through three stages: bronze (raw), silver (cleaned), gold (ready to train).</p>
+  <div class="diagram">
+    <div class="lane">
+      <h3>Preparing the data</h3>
+      <div class="flow">
+        <div class="node"><b>Explore</b><span>Look before touching anything</span><code class="f">notebooks/02</code></div>
+        <div class="arrow"></div>
+        <div class="node key"><b>Clean</b><span>Fix formats, remove personal data</span><code>secumon/ml/data/ibm.py</code><code class="f">notebooks/03</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>Locate</b><span>Give each shop a position on the map</span><code>secumon/ml/data/geo.py</code><code class="f">notebooks/04</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>Describe</b><span>32 behaviour numbers per payment</span><code>secumon/ml/features/</code><code class="f">notebooks/05, 06</code></div>
+      </div>
+    </div>
+    <div class="lane">
+      <h3>Building the models</h3>
+      <div class="flow">
+        <div class="node"><b>Engine B</b><span>LightGBM, learns from labelled fraud</span><code>secumon/ml/models/dataset.py</code><code class="f">notebooks/07</code></div>
+        <div class="arrow"></div>
+        <div class="node"><b>Engine A</b><span>Isolation Forest, learns what is normal</span><code>secumon/ml/models/anomaly.py</code><code class="f">notebooks/08, 09</code></div>
+        <div class="arrow"></div>
+        <div class="node key"><b>Decision</b><span>Three thresholds: approve, review, decline</span><code>secumon/ml/decision.py</code><code class="f">notebooks/10</code></div>
+      </div>
+    </div>
+  </div>
+
+  <ol class="steps">
+    <li>
+      <h3>The dataset</h3>
+      <p class="sub">The IBM credit card dataset. It is itself synthetic (generated by IBM), so no real person is in it. It is not stored in Git; it goes in <span class="mono">data/raw/</span>.</p>
+      <ul class="facts">
+        <li><b>24,386,900</b>payments</li>
+        <li><b>2,000</b>customers</li>
+        <li><b>6,139</b>cards in use</li>
+        <li><b>1991 to 2020</b>period covered</li>
+        <li><b>29,757</b>frauds</li>
+        <li><b>0.122%</b>fraud rate</li>
+      </ul>
+      <p class="sub">Fraud is about 1 payment in 800. A model that always says "honest" would be 99.9% accurate and useless, so accuracy is never used. The models are judged on precision (of the payments I flagged, how many were fraud), recall (of all frauds, how many I caught) and PR-AUC (both at once).</p>
+    </li>
+
+    <li>
+      <h3>Cleaning (the silver layer)</h3>
+      <p class="sub">Exploration listed what was wrong with the raw files. <code>secumon/ml/data/ibm.py</code> fixes each point with DuckDB and pandas and writes Parquet files. It runs in 16 seconds and is covered by <code>tests/test_ibm_silver.py</code>.</p>
+      <div class="tablewrap wrap"><table>
+        <tr><th>Problem in the raw data</th><th>What the cleaning does</th></tr>
+        <tr><td>Amounts are text with a dollar sign</td><td><span class="mono">$59.69</span> becomes the number 59.69, rounded to 2 decimals. Anything that is not a number stops the run.</td></tr>
+        <tr><td>1,244,683 negative amounts</td><td>Kept and flagged as refunds (<span class="mono">is_refund</span>), then left out of each customer's spending averages.</td></tr>
+        <tr><td>The date is spread over four columns</td><td>Year, month, day and time are merged into one timestamp.</td></tr>
+        <tr><td>Postcodes look like <span class="mono">91750.0</span></td><td>Rewritten as 5-digit text, <span class="mono">91750</span>.</td></tr>
+        <tr><td>Payment method is a long label</td><td>"Swipe Transaction", "Chip Transaction" and "Online Transaction" become <span class="mono">swipe</span>, <span class="mono">chip</span>, <span class="mono">online</span>.</td></tr>
+        <tr><td>One column mixes US states, countries and blanks</td><td>Split into three: US state (2 letters), country, and an online flag when the city is "ONLINE".</td></tr>
+        <tr><td>7,601 chip payments marked as online</td><td>Kept, not guessed at. They stay easy to find.</td></tr>
+        <tr><td>Empty text where there is no error</td><td>Turned into a real empty value, so errors can be counted.</td></tr>
+        <tr><td>Personal data</td><td>Name, address, apartment, gender, card number and CVV are deleted. A customer is just a row number, a card is an internal code such as <span class="mono">U0042-C1</span>.</td></tr>
+        <tr><td>Unexpected category values</td><td>Card type and chip flag use a strict list. An unknown value stops the run instead of slipping through.</td></tr>
+      </table></div>
+      <p class="sub">Checks after cleaning: no missing value, no payment without a known card or customer, same row count in and out. Output: <span class="mono">customers.parquet</span> (2,000 rows), <span class="mono">cards.parquet</span> (6,146), <span class="mono">transactions.parquet</span> (24,386,900).</p>
+    </li>
+
+    <li>
+      <h3>Locating the shops</h3>
+      <p class="sub">Distance and travel speed need coordinates. <code>secumon/ml/data/geo.py</code> looks each shop up in the free GeoNames database, trying the most precise match first.</p>
+      <ul class="bullets">
+        <li>US postcode: 88.16% of payments.</li>
+        <li>Online, no place at all: 11.16%.</li>
+        <li>City name: 0.68%.</li>
+        <li>Region or country centre: 0.01%. Nothing is left unknown.</li>
+        <li>Nine country names were mapped by hand to their ISO code, for example Czech Republic to CZ.</li>
+      </ul>
+    </li>
+
+    <li>
+      <h3>Features: turning a payment into numbers</h3>
+      <p class="sub">A model cannot read "Amina paid in Moscow". It reads numbers that describe behaviour. Every number is computed only from payments strictly before the current one, so the model never sees the future. Tests prove it (<code>tests/test_velocity.py</code>, <code>tests/test_context.py</code>).</p>
+      <div class="tablewrap wrap"><table>
+        <tr><th>Family</th><th>What it measures</th><th>File</th></tr>
+        <tr><td>Speed of use</td><td>Payments in the last hour, 24 hours and 7 days. Money spent in the last hour and day. Failed attempts in 24 hours. Seconds since the previous payment.</td><td class="mono">features/velocity.py</td></tr>
+        <tr><td>Context</td><td>Amount compared with the card's last 90 days. Distance from home. Distance and speed since the previous in-store payment. First time in this country, shop type or shop.</td><td class="mono">features/context.py</td></tr>
+        <tr><td>Profile and moment</td><td>Hour, day of week, payment method, shop category, card type, age, account age, income, debt, credit score, card limit.</td><td class="mono">features/gold.py</td></tr>
+      </table></div>
+      <p class="sub">The gold table has one row per payment: 32 features (28 numeric, 4 categories) plus the fraud label. Left out on purpose:</p>
+      <ul class="bullets">
+        <li>The error of the current payment. It is the result of the decision, not known beforehand.</li>
+        <li>Three card columns that are a 2020 snapshot (PIN change year, expiry, cards issued). They would leak the future.</li>
+        <li>The country itself. The model gets "is this country new for this customer", never "is this country bad".</li>
+        <li>One anomaly fixed: 1,496 payments dated before their account opened. Account age is left empty there, not negative.</li>
+      </ul>
+    </li>
+
+    <li>
+      <h3>Splitting by time</h3>
+      <p class="sub">The models learn on the past and are tested on later years, as in real life. Test B contains a fraud campaign in Italy that never appears in training.</p>
+      <div class="tablewrap"><table>
+        <tr><th>Set</th><th>Years</th><th>Payments</th><th>Frauds</th><th>Used for</th></tr>
+        <tr><td>Train</td><td>1991 to 2014</td><td class="num">15,471,192</td><td class="num">18,064</td><td>Learning</td></tr>
+        <tr><td>Validation</td><td>2015</td><td class="num">1,701,371</td><td class="num">3,281</td><td>Settings and thresholds</td></tr>
+        <tr><td>Test A</td><td>2016</td><td class="num">1,708,924</td><td class="num">3,579</td><td>Known kinds of fraud</td></tr>
+        <tr><td>Test B</td><td>2017 to 2020</td><td class="num">5,505,413</td><td class="num">4,833</td><td>A campaign never seen</td></tr>
+      </table></div>
+      <p class="sub">Both test sets were scored once, at the end, with the model and thresholds already frozen.</p>
+    </li>
+
+    <li>
+      <h3>Engine B: LightGBM, the student</h3>
+      <p class="sub">Many small decision trees, each one correcting the mistakes of the ones before. Training used every fraud but only 1 honest payment in 20, each counted 20 times, so the rare frauds are not drowned. Settings: learning rate 0.05, 63 leaves per tree, 2,000 trees. The decline threshold, 0.7743, is the value with the best balance of precision and recall on validation.</p>
+      <div class="tablewrap"><table>
+        <tr><th>Set</th><th>PR-AUC</th><th>Frauds caught</th><th>Flags that were right</th></tr>
+        <tr><td>Validation 2015</td><td class="num">0.896</td><td class="num">81.7%</td><td class="num">88.2%</td></tr>
+        <tr><td>Test A, known fraud</td><td class="num">0.837</td><td class="num">73.6%</td><td class="num">87.4%</td></tr>
+        <tr><td>Test B, unseen campaign</td><td class="num">0.498</td><td class="num">41.1%</td><td class="num">66.0%</td></tr>
+      </table></div>
+      <p class="sub">Good on fraud it has seen, much weaker on a new campaign. That gap is the reason for engine A.</p>
+    </li>
+
+    <li>
+      <h3>Engine A: Isolation Forest, the watchman</h3>
+      <p class="sub">It never reads the fraud label. It learns what normal payments look like and scores how easy a payment is to isolate from the rest. Before training, empty values are replaced by a neutral one ("nothing unusual") and very large values such as speed are squeezed with a logarithm.</p>
+      <ul class="bullets">
+        <li>Version 1, 16 behaviour features: PR-AUC 0.0225 on validation. Close to useless, and written down as a negative result.</li>
+        <li>Version 2, kept: only 8 features about novelty and geography, 200 trees, 4,096 samples per tree. PR-AUC 0.0677, three times better.</li>
+        <li>On test B it catches 37.1% of frauds, including 587 of the 2,801 Italian frauds engine B missed. It is noisy, so it never declines by itself.</li>
+      </ul>
+    </li>
+
+    <li>
+      <h3>The decision engine</h3>
+      <p class="sub">Decline if engine B is very sure. Review if B is unsure or A finds the payment strange. Otherwise approve. The review thresholds were set on validation so that 0.2% of payments go to an analyst. They are stored in <code>config/decision.yaml</code>.</p>
+      <div class="tablewrap"><table>
+        <tr><th>Test set</th><th>Frauds handled, B alone</th><th>With the decision engine</th><th>Honest customers refused</th></tr>
+        <tr><td>Test A</td><td class="num">73.6%</td><td class="num">84.2%</td><td class="num">380, unchanged</td></tr>
+        <tr><td>Test B</td><td class="num">41.1%</td><td class="num">67.2%</td><td class="num">1,024, unchanged</td></tr>
+      </table></div>
+      <p class="sub">"Handled" means declined or sent to review. A reviewed payment still goes through; the gain is that the analyst can block the card before the next frauds.</p>
+    </li>
+
+    <li>
+      <h3>What the demo actually runs</h3>
+      <p class="sub">The IBM data and the models trained on it are too big for Git. So on first start <code>secumon/fraud/scorer.py</code> trains the same two engines, with the same code, on a small invented world from <code>secumon/fraud/synthetic.py</code>.</p>
+      <ul class="bullets">
+        <li>600 Moroccan customers over 120 days, with five fraud scenarios: online burst, card testing, cloned card abroad, stolen card, one huge online purchase.</li>
+        <li>93,472 payments to learn from, 20,030 to set thresholds, 20,030 to test. 1.45% are fraud.</li>
+        <li>Training takes about 5 seconds. LightGBM stops by itself after 73 trees.</li>
+        <li>At payment time the 32 numbers are computed live by <code>secumon/fraud/features.py</code>. A test checks they equal the offline ones (<code>tests/test_fraud_features.py</code>).</li>
+        <li>To use the notebook models instead, put them in <span class="mono">data/processed/models/</span> and start with <span class="mono">SECUMON_MODELS=ibm</span>.</li>
+      </ul>
+    </li>
+  </ol>
+</section>
+
+<section>
+  <h2>What is real and what is pretend</h2>
+  <div class="two">
+    <div><h3>Real</h3><ul>
+      <li>TLS 1.3 connections with certificates on both sides</li>
+      <li>ISO 8583 messages, seals, PIN blocks and tokens</li>
+      <li>The gateway code that handles every payment</li>
+      <li>LightGBM and Isolation Forest, really trained and scoring</li>
+    </ul></div>
+    <div><h3>Pretend</h3><ul>
+      <li>The people, cards, money, shops and terminals</li>
+      <li>The HSM: a software stand-in, not a real safe</li>
+      <li>Redis: replaced by memory inside the program</li>
+      <li>The training data: 600 fictional customers, 120 days</li>
+    </ul></div>
+  </div>
+</section>
+
+<section>
+  <h2>Run it</h2>
+  <p class="sub">You need Python 3.11+ and Node.js 18+. The script sets everything up, then open <span class="mono">http://localhost:8000</span>. The first start trains the models, about 10 seconds.</p>
+  <div class="term">cd SecuMon-IA
+./scripts/run_bankapp.sh</div>
+  <div class="tablewrap"><table>
+    <tr><th>Sign in as</th><th>Role</th><th>Password</th><th>Card PIN</th></tr>
+    <tr><td>Amina Bennani</td><td>Customer</td><td class="mono">demo1234</td><td class="mono">4821</td></tr>
+    <tr><td>Youssef Alaoui</td><td>Customer</td><td class="mono">demo1234</td><td class="mono">7350</td></tr>
+    <tr><td>Salma Idrissi</td><td>Security analyst</td><td class="mono">soc-demo</td><td>none</td></tr>
+  </table></div>
+  <p class="sub">Best demo: two windows. Amina in one, the analyst in the other launching attacks on Amina. The long version of this page is <span class="mono">howthisworks.md</span>.</p>
+</section>
+
+</div>
+
+<script>
+const GUARDS = [
+  ["Secure channel", "Show me your certificate. Here is mine.", "secumon/gateway/tls.py"],
+  ["Quarantine", "Are you on the banned list?", "secumon/gateway/blocklist.py"],
+  ["Keys in the HSM", "Do we hold your secret keys in the safe?", "secumon/hsm/software.py"],
+  ["Rate limit", "More than 10 messages a second?", "secumon/gateway/ratelimit.py"],
+  ["ISO 8583 format", "Is this really a payment message?", "secumon/iso8583/messages.py"],
+  ["Seal (AES-CMAC)", "Is the seal intact?", "secumon/iso8583/mac.py"],
+  ["Terminal identity", "Does the name in the message match your certificate?", "secumon/gateway/server.py"],
+  ["Anti-replay", "Have I seen this exact message? Is it fresh?", "secumon/gateway/replay.py"],
+  ["Card check and token", "Real card number? Swap it for a token.", "secumon/iso8583/messages.py + secumon/gateway/tokenization.py"],
+  ["PIN block", "Move the PIN from one locked box to another.", "secumon/hsm/pinblock.py"],
+  ["Fraud AI", "Would this customer do this?", "secumon/fraud/pipeline.py"],
+  ["Issuer bank", "Right PIN? Card active? Enough money?", "bankapp/bank.py"],
+  ["Signed response", "Here is my answer, with my own seal.", "secumon/iso8583/mac.py"]
+];
+const SCENARIOS = [
+  ["Honest payment", 0, "Every guard says yes and the terminal gets a sealed answer."],
+  ["Fake terminal", 1, "Its certificate was not signed by our authority, so it cannot even say hello."],
+  ["Stolen new cash machine", 3, "Valid certificate, but it never received keys in the key ceremony."],
+  ["Flood the gateway", 4, "40 messages at full speed. The line is cut above 10 a second."],
+  ["Change the amount", 6, "150.00 became 9,999.00 on the way, so the seal no longer matches."],
+  ["Pretend to be another terminal", 7, "The café terminal signs as the supermarket."],
+  ["Replay a recorded payment", 8, "The same bytes sent twice count once."],
+  ["Forge the PIN", 10, "A PIN locked with the thief's own key cannot be translated by the HSM."],
+  ["Cloned card abroad", 11, "Casablanca, then Moscow minutes later. Impossible travel."],
+  ["Guess the PIN", 12, "Three wrong tries lock the PIN at the customer's bank."]
+];
+const chips = document.getElementById("chips");
+const list = document.getElementById("guards");
+const verdict = document.getElementById("verdict");
+
+GUARDS.forEach(([name, q, file], i) => {
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="n">${String(i + 1).padStart(2, "0")}</span><span><b>${name}</b><span class="q">${q}</span><code>${file}</code></span><span class="s"></span>`;
+  list.appendChild(li);
+});
+
+function show(idx) {
+  const [name, stop, why] = SCENARIOS[idx];
+  [...chips.children].forEach((b, i) => b.setAttribute("aria-pressed", i === idx));
+  [...list.children].forEach((li, i) => {
+    const n = i + 1;
+    const s = stop === 0 || n < stop ? "pass" : n === stop ? "stop" : "skip";
+    li.dataset.s = s;
+    li.querySelector(".s").textContent = s === "pass" ? "Passed" : s === "stop" ? "Stopped here" : "Not reached";
+  });
+  verdict.className = "verdict " + (stop ? "no" : "ok");
+  verdict.innerHTML = (stop ? `Stopped by guard ${stop}: ${GUARDS[stop - 1][0]}` : "Approved") + `<small>${why}</small>`;
+}
+
+SCENARIOS.forEach(([name], i) => {
+  const b = document.createElement("button");
+  b.type = "button"; b.id = "sc-" + i; b.textContent = name;
+  b.addEventListener("click", () => show(i));
+  chips.appendChild(b);
+});
+show(4);
+</script>

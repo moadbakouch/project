@@ -460,7 +460,7 @@ SecuMon-IA/
     scenarios.py           the 22 attacks
     api.py                 the web API
   frontend/                the screens (React), phone and computer layouts
-  tests/                   155 automated tests
+  tests/                   160 automated tests
   notebooks/               the original data science work
 ```
 

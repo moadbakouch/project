@@ -29,6 +29,10 @@ const PATHS = {
   chip: <><rect x="5" y="5" width="14" height="14" rx="2.5" /><path d="M9 9h6v6H9zM2 9h3M2 15h3M19 9h3M19 15h3M9 2v3M15 2v3M9 19v3M15 19v3" /></>,
   arrowDown: <path d="M12 5v14M6 13l6 6 6-6" />,
   robot: <><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 8V4M9 13h.01M15 13h.01M9.5 16h5" /><circle cx="12" cy="3.5" r="1" /></>,
+  chevron: <path d="M9 5l7 7-7 7" />,
+  back: <path d="M15 5l-7 7 7 7" />,
+  del: <><path d="M9 5h11v14H9l-6-7z" /><path d="M12 9.5l5 5M17 9.5l-5 5" /></>,
+  doc: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4.5 4-6 8-6s7 1.500 8 6" /></>,
 };
 
@@ -39,4 +43,18 @@ export default function Icon({ name, size, ...rest }) {
       {PATHS[name] || PATHS.info}
     </svg>
   );
+}
+
+// Marque SecuBank : etoile a huit branches (khatim), point citron au centre.
+export function Mark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <polygon fill="currentColor" points="12,1 15.22,4.22 19.78,4.22 19.78,8.78 23,12 19.78,15.22 19.78,19.78 15.22,19.78 12,23 8.78,19.78 4.22,19.78 4.22,15.22 1,12 4.22,8.78 4.22,4.22 8.78,4.22" />
+      <circle cx="12" cy="12" r="3.2" />
+    </svg>
+  );
+}
+
+export function Brand() {
+  return <div className="brand"><Mark />SecuBank</div>;
 }

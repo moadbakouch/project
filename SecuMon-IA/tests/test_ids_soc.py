@@ -132,3 +132,27 @@ def test_modele_comportemental_flood_lent_detecte_terminal_normal_ignore():
     _, score, window = flagged[0]
     assert score >= model.threshold and window["messages"] >= MIN_MESSAGES
     assert model.check() == []                                             # pas de doublon immediat
+
+
+def test_revue_seulement_pour_un_paiement_accepte():
+    """Un paiement juge REVIEW par l'IA mais refuse par la banque n'ouvre ni dossier ni alerte."""
+    from secumon.gateway.blocklist import TerminalBlocklist
+    from secumon.ids.detector import IntrusionDetector
+    from secumon.soc.center import SocCenter
+
+    soc, ids = SocCenter(TerminalBlocklist()), IntrusionDetector()
+    refused = {"type": "transaction", "decision": "REVIEW", "response_code": "62", "card": "C1"}
+    accepted = {**refused, "response_code": "00"}
+    assert soc.ingest(refused) is None and not ids.ingest(refused)
+    assert soc.ingest(accepted) is not None and ids.ingest(accepted)
+
+
+def test_nombres_au_format_francais():
+    from secumon.common.fr import money, num, plural
+    from secumon.fraud.scorer import REASONS
+
+    assert num(1234567) == "1 234 567" and money(2010) == "2 010,00"
+    assert plural(1, "tentative") == "1 tentative" and plural(3, "tentative") == "3 tentatives"
+    assert REASONS["dist_home_km"](4228.4) == "À 4 228 km du domicile"
+    assert REASONS["channel"]("swipe") == "Canal de paiement : piste magnétique"
+    assert REASONS["secs_since_prev"](0.2).startswith("Moins d'une seconde")

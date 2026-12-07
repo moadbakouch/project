@@ -47,6 +47,8 @@ class AuthService:
         self._dummy = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt(BCRYPT_ROUNDS))
         self.on_security = on_security
         self.clock = clock
+        # Extension (appareils de confiance) : claims -> False si la session a ete revoquee.
+        self.session_guard: Callable[[dict], bool] | None = None
 
     def add_user(self, username: str, name: str, role: str, password: str) -> None:
         digest = bcrypt.hashpw(password.encode(), bcrypt.gensalt(BCRYPT_ROUNDS))
@@ -64,14 +66,14 @@ class AuthService:
         now = self.clock()
         locked = self._locked_until.get(username, 0)
         if locked > now:
-            raise AuthError("Too many attempts. Try again in a moment.", 429, int(locked - now) + 1)
+            raise AuthError("Trop de tentatives. Réessayez dans un instant.", 429, int(locked - now) + 1)
 
         user = self._users.get(username)
         # bcrypt est toujours execute : le temps de reponse ne revele pas si le compte existe.
         valid = bcrypt.checkpw(password.encode()[:72], user.password_hash if user else self._dummy)
         if not (user and valid):
             self._fail(username, now)
-            raise AuthError("Wrong username or password.")
+            raise AuthError("Identifiant ou mot de passe incorrect.")
         self._failures.pop(username, None)
         return self.issue(user), user
 
@@ -82,31 +84,43 @@ class AuthService:
             hits.popleft()
         if self.on_security:
             self.on_security(reason="LOGIN_FAILED", user=username,
-                             detail=f"{len(hits)} failed login(s) in {FAILURE_WINDOW // 60} min")
+                             detail=f"{len(hits)} échec{'s' if len(hits) > 1 else ''} de connexion en "
+                                    f"{FAILURE_WINDOW // 60} min")
         if len(hits) >= MAX_FAILURES:
             self._locked_until[username] = now + LOCK_SECONDS
             hits.clear()
             if self.on_security:
                 self.on_security(reason="LOGIN_LOCKED", user=username,
-                                 detail=f"account locked for {LOCK_SECONDS} s")
+                                 detail=f"compte verrouillé pendant {LOCK_SECONDS} s")
 
-    def issue(self, user: User) -> str:
+    def issue(self, user: User, device: str | None = None) -> str:
         now = int(self.clock())
-        return jwt.encode({"sub": user.username, "role": user.role, "iat": now,
-                           "exp": now + SESSION_MINUTES * 60, "jti": secrets.token_hex(8)},
-                          self._secret, algorithm="HS256")
+        claims = {"sub": user.username, "role": user.role, "iat": now,
+                  "exp": now + SESSION_MINUTES * 60, "jti": secrets.token_hex(8)}
+        if device:
+            claims["did"] = device      # appareil qui a ouvert la session
+        return jwt.encode(claims, self._secret, algorithm="HS256")
+
+    def claims(self, token: str) -> dict:
+        """Contenu d'un jeton de session valide ({} sinon)."""
+        try:
+            return jwt.decode(token, self._secret, algorithms=["HS256"])
+        except jwt.InvalidTokenError:
+            return {}
 
     def verify(self, token: str) -> User:
         try:
             claims = jwt.decode(token, self._secret, algorithms=["HS256"],
                                 options={"require": ["exp", "sub"]})
         except jwt.ExpiredSignatureError:
-            raise AuthError("Session expired. Please sign in again.") from None
+            raise AuthError("Session expirée. Veuillez vous reconnecter.") from None
         except jwt.InvalidTokenError:
-            raise AuthError("Invalid session.") from None
+            raise AuthError("Session invalide.") from None
         user = self._users.get(claims["sub"])
         if user is None:
-            raise AuthError("Invalid session.")
+            raise AuthError("Session invalide.")
+        if self.session_guard and not self.session_guard(claims):
+            raise AuthError("Cette session a été fermée. Veuillez vous reconnecter.")
         return user
 
     def check_password(self, user: User, password: str) -> bool:

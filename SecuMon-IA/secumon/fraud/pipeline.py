@@ -56,6 +56,8 @@ class AuthorizationPipeline:
                  issuer: Issuer, clock: Callable[[], datetime] = datetime.now):
         self.scorer, self.store = scorer, store
         self.directory, self.issuer, self.clock = directory, issuer, clock
+        # Avis de voyage : (client, pays, date) -> True si le client a annonce ce voyage.
+        self.travel: Callable[..., bool] | None = None
 
     def __call__(self, request: AuthorizationRequest) -> AuthorizationResult:
         card = self.directory.card_for_token(request.token)
@@ -75,6 +77,9 @@ class AuthorizationPipeline:
             geo_precision="online" if online else "city" if merchant else "unknown",
         )
         features = self.store.compute(tx, card.profile)
+        if features.get("country_new") and self.travel and self.travel(
+                card.user_id, tx.merchant_country, tx.ts):
+            features["country_new"] = False      # pays annonce : plus une surprise
         score = self.scorer.score(features)
 
         fields = {

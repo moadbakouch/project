@@ -23,7 +23,7 @@ def env():
     hsm = SoftwareHsm()
     hsm.generate_zone_pin_key()
     world = World(seed=1, per_city=10, online=5)
-    world.add(Merchant("SHOP", "Shop", 5411, "Casablanca", "Morocco", 33.57, -7.59))
+    world.add(Merchant("SHOP", "Shop", 5411, "Casablanca", "Maroc", 33.57, -7.59))
     world.add(Merchant("WEB", "Web shop", 5999, None, None, None, None))
     world.add(Merchant("PARIS", "Paris shop", 5651, "Paris", "France", 48.85, 2.35))
     bank = Bank(hsm, PanTokenizer(secrets.token_hex(32)), world,
@@ -77,7 +77,7 @@ def test_controles_de_carte(env):
     assert bank.authorize(card, _request(card, hsm, 10.0, pin=PIN), OK)[0] == "00"
     bank.freeze(card.card_id, "test")
     assert bank.authorize(card, _request(card, hsm, 10.0, pin=PIN), OK)[0] == "62"
-    assert bank.notifications["amina"][-1].title == "Card frozen"
+    assert bank.notifications["amina"][-1].title == "Carte bloquée"
     with pytest.raises(BankError):
         bank.set_controls(card, None, None, 10.0)
 

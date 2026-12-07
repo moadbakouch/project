@@ -20,7 +20,7 @@ branchée sur la vraie passerelle SecuMon-IA, pour tester et simuler les fonctio
 ```bash
 ./scripts/run_bankapp.sh            # puis ouvrir http://localhost:8000
 ./scripts/run_bankapp.sh --host 0.0.0.0   # accessible depuis un téléphone du même Wi-Fi
-python -m pytest                    # 155 tests
+python -m pytest                    # 160 tests
 ```
 
 Ni Redis ni SoftHSM2 ne sont nécessaires pour la démonstration (store en mémoire et HSM

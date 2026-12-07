@@ -7,58 +7,75 @@ evenements ecrits par la passerelle dans son journal, reponse ISO 8583 signee.
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass, field
 
 from bankapp.bank import RC_TEXT
 from bankapp.catalog import TERMINAL_BY_ID
-from secumon.iso8583.messages import decode_message, mask_pan
+from secumon.common.fr import money
+from secumon.iso8583.emv import EmvError, build_icc, parse_icc
+from secumon.iso8583.messages import PROC_BALANCE, decode_balance, decode_message, mask_pan
+
+# Codes reponse des nouvelles operations (annulation, distributeur, cryptogramme EMV).
+for _code, _text in {
+    "12": "Opération déjà annulée", "13": "Montant invalide",
+    "25": "Opération d'origine introuvable", "38": "Carte retenue par le distributeur",
+    "82": "Cryptogramme de la carte absent ou invalide",
+}.items():
+    RC_TEXT.setdefault(_code, _text)
 
 FIELD_NAMES = {
-    "t": "Message type", "2": "Card number (PAN)", "3": "Processing code", "4": "Amount",
-    "7": "Transmission date and time", "11": "Trace number (STAN)", "12": "Local time",
-    "13": "Local date", "18": "Merchant category (MCC)", "22": "Card entry mode",
-    "39": "Response code", "41": "Terminal ID", "42": "Merchant ID", "49": "Currency",
-    "52": "Encrypted PIN block", "64": "Seal (MAC)",
+    "t": "Type de message", "2": "Numéro de carte (PAN)", "3": "Code de traitement", "4": "Montant",
+    "7": "Date et heure de transmission", "11": "Numéro de trace (STAN)", "12": "Heure locale",
+    "13": "Date locale", "18": "Catégorie du commerçant (MCC)", "22": "Mode de lecture de la carte",
+    "39": "Code réponse", "41": "Identifiant du terminal", "42": "Identifiant du commerçant", "49": "Devise",
+    "52": "PIN block chiffré", "54": "Solde du compte", "55": "Données de la puce (EMV)",
+    "62": "Opération d'origine (type, trace, heure)", "64": "Sceau (MAC)",
 }
-ENTRY_MODES = {"051": "chip", "021": "magnetic stripe", "071": "contactless", "812": "e-commerce"}
+PROCESSING_CODES = {"000000": "achat", "010000": "retrait d'espèces", "310000": "consultation de solde"}
+ENTRY_WITH_CHIP = ("05", "07")       # puce avec contact, sans contact : la puce signe le paiement
+MESSAGE_KINDS = {"0100": "Demande d'autorisation", "0400": "Annulation"}
+ENTRY_MODES = {"051": "puce", "021": "piste magnétique", "071": "sans contact", "812": "e-commerce"}
 
 STEPS = [
-    ("tls", "Secure channel (mutual TLS 1.3)"),
-    ("quarantine", "Terminal not in quarantine"),
-    ("keys", "Terminal keys present in the HSM"),
-    ("rate", "Rate limit"),
-    ("syntax", "ISO 8583 format"),
-    ("mac", "Message seal (AES-CMAC, checked in the HSM)"),
-    ("identity", "Terminal identity (certificate = field 41)"),
-    ("replay", "Anti-replay (fresh and never seen)"),
-    ("card", "Card number check and tokenization"),
-    ("pin", "PIN block translation in the HSM"),
-    ("ai", "Fraud AI (engines B and A)"),
-    ("issuer", "Issuer bank (PIN, card settings, limits, balance)"),
-    ("response", "Signed response to the terminal"),
+    ("tls", "Canal sécurisé (TLS 1.3 mutuel)"),
+    ("quarantine", "Terminal hors quarantaine"),
+    ("keys", "Clés du terminal présentes dans le HSM"),
+    ("rate", "Limitation de débit"),
+    ("syntax", "Format ISO 8583"),
+    ("mac", "Sceau du message (AES-CMAC, vérifié dans le HSM)"),
+    ("identity", "Identité du terminal (certificat = champ 41)"),
+    ("replay", "Anti-rejeu (récent et jamais vu)"),
+    ("card", "Contrôle du numéro de carte et tokenisation"),
+    ("pin", "Traduction du PIN block dans le HSM"),
+    ("ai", "IA antifraude (moteurs B et A)"),
+    ("issuer", "Banque émettrice (code PIN, réglages de la carte, plafonds, solde)"),
+    ("response", "Réponse signée au terminal"),
 ]
 REASON_STEP = {
-    "TLS_REFUSED": "tls", "TERMINAL_BLOCKED": "quarantine", "NO_KEY": "keys",
+    "TLS_REFUSED": "tls", "CERT_REVOKED": "tls", "TERMINAL_BLOCKED": "quarantine", "NO_KEY": "keys",
     "RATE_LIMIT": "rate", "MALFORMED": "syntax", "MTI_UNSUPPORTED": "syntax",
     "MAC_INVALID": "mac", "IMPERSONATION": "identity", "REPLAY": "replay", "STALE": "replay",
     "PAN_INVALID": "card", "PIN_CRYPTO_ERROR": "pin", "AUTHORIZER_ERROR": "ai",
 }
 FAIL_TEXT = {
-    "TLS_REFUSED": "Handshake refused: the certificate is missing or not signed by the "
-                   "SecuMon-IA authority. No payment data was read.",
-    "TERMINAL_BLOCKED": "The SOC placed this terminal in quarantine: connection closed.",
-    "NO_KEY": "The certificate is genuine but the HSM holds no key for this terminal.",
-    "RATE_LIMIT": "Too many messages per second: the gateway cut the connection.",
-    "MALFORMED": "The bytes are not a valid ISO 8583 message.",
-    "MTI_UNSUPPORTED": "Message type not accepted by the gateway.",
-    "MAC_INVALID": "The seal does not match the message: it was altered or not signed with "
-                   "this terminal's key.",
-    "IMPERSONATION": "The certificate and field 41 name two different terminals.",
-    "REPLAY": "This exact message was already processed: duplicate refused.",
-    "STALE": "The message timestamp is too far from the gateway clock.",
-    "PAN_INVALID": "The card number fails the Luhn check.",
-    "PIN_CRYPTO_ERROR": "The HSM could not open the PIN block with this terminal's PIN key.",
-    "AUTHORIZER_ERROR": "The authorization engine failed: refused by default (fail closed).",
+    "TLS_REFUSED": "Poignée de main refusée : le certificat est absent ou n'est pas signé par "
+                   "l'autorité SecuMon-IA. Aucune donnée de paiement n'a été lue.",
+    "CERT_REVOKED": "Poignée de main refusée : ce certificat est authentique mais l'autorité l'a "
+                    "inscrit sur sa liste de révocation. Aucune donnée de paiement n'a été lue.",
+    "TERMINAL_BLOCKED": "Le SOC a mis ce terminal en quarantaine : connexion fermée.",
+    "NO_KEY": "Le certificat est authentique mais le HSM ne détient aucune clé pour ce terminal.",
+    "RATE_LIMIT": "Trop de messages par seconde : la passerelle a coupé la connexion.",
+    "MALFORMED": "Ces octets ne forment pas un message ISO 8583 valide.",
+    "MTI_UNSUPPORTED": "Type de message non accepté par la passerelle.",
+    "MAC_INVALID": "Le sceau ne correspond pas au message : il a été altéré ou n'a pas été signé "
+                   "avec la clé de ce terminal.",
+    "IMPERSONATION": "Le certificat et le champ 41 désignent deux terminaux différents.",
+    "REPLAY": "Ce message exact a déjà été traité : doublon refusé.",
+    "STALE": "L'horodatage du message est trop éloigné de l'horloge de la passerelle.",
+    "PAN_INVALID": "Le numéro de carte échoue au contrôle de Luhn.",
+    "PIN_CRYPTO_ERROR": "Le HSM n'a pas pu ouvrir le PIN block avec la clé PIN de ce terminal.",
+    "AUTHORIZER_ERROR": "Le moteur d'autorisation est en panne : refus par défaut (fail closed).",
 }
 
 
@@ -80,6 +97,11 @@ class PaymentSpec:
     copies: int = 1                        # attaque : meme message envoye N fois (rejeu)
     raw_frames: list[bytes] = field(default_factory=list)   # attaque : trames brutes
     gap: float = 0.0
+    operation: str = "purchase"            # purchase | balance | reversal
+    original: dict | None = None           # annulation : la demande 0100 d'origine
+    emv: str = "auto"                      # auto (la puce signe) | none | forged
+    icc: str | None = None                 # attaque : DE55 enregistre lors d'un vrai paiement
+    sign_key: bytes | None = None          # attaque : sceau calcule avec une cle volee
 
 
 def describe_request(raw: bytes, pan: str | None) -> dict:
@@ -97,10 +119,20 @@ def describe_request(raw: bytes, pan: str | None) -> dict:
         if key == "2":
             shown = mask_pan(shown)
         elif key == "4" and shown.isdigit():
-            shown = f"{shown}  ({int(shown) / 100:,.2f})"
+            shown = f"{shown}  ({money(int(shown) / 100)})"
         elif key == "22":
-            shown = f"{shown}  ({ENTRY_MODES.get(shown, 'other')})"
-        fields.append({"id": key, "name": FIELD_NAMES.get(key, f"Field {key}"), "value": shown})
+            shown = f"{shown}  ({ENTRY_MODES.get(shown, 'autre')})"
+        elif key == "3":
+            shown = f"{shown}  ({PROCESSING_CODES.get(shown, 'autre')})"
+        elif key == "55":
+            try:
+                icc = parse_icc(shown)
+                shown = f"ARQC {icc.arqc.hex().upper()}, compteur ATC {icc.atc}, aléa {icc.unpredictable.hex().upper()}"
+            except EmvError:
+                shown = f"{shown[:40]}  (illisible)"
+        elif key == "62" and len(shown) == 20:
+            shown = f"{shown}  ({shown[:4]}, trace {shown[4:10]}, {shown[10:]})"
+        fields.append({"id": key, "name": FIELD_NAMES.get(key, f"Champ {key}"), "value": shown})
     text = raw.decode("latin-1", "replace")
     if pan:
         text = text.replace(pan, mask_pan(pan))
@@ -114,7 +146,7 @@ def _tamper(raw: bytes, original_cents: int, forged_cents: int) -> bytes:
 def _matching(events: list[dict], cert: str, local_port: int | None) -> list[dict]:
     out = []
     for e in events:
-        if e.get("type") not in ("security", "transaction"):
+        if e.get("type") not in ("security", "transaction", "reversal", "inquiry"):
             continue
         if e.get("terminal") == cert or (
                 local_port and str(e.get("peer", "")).rstrip(")").endswith(f", {local_port}")):
@@ -125,7 +157,8 @@ def _matching(events: list[dict], cert: str, local_port: int | None) -> list[dic
 def _public_event(e: dict) -> dict:
     keep = ("seq", "ts", "type", "reason", "detail", "terminal", "stan", "token", "bin",
             "amount", "mcc", "response_code", "decision", "score_b", "score_a", "reasons",
-            "triggered_by", "issuer", "merchant_name", "merchant_country", "channel", "signals")
+            "triggered_by", "issuer", "merchant_name", "merchant_country", "channel", "signals",
+            "emv", "original_stan", "processing_code")
     return {k: e[k] for k in keep if k in e}
 
 
@@ -136,10 +169,26 @@ async def run_payment(state, spec: PaymentSpec) -> dict:
         frames, request_view = list(spec.raw_frames), describe_request(spec.raw_frames[0],
                                                                     spec.pan or None)
     else:
-        request = fleet.build(spec.terminal_id, spec.pan, spec.amount, spec.merchant_id, spec.mcc,
-                              spec.entry_mode, spec.pin, declared_terminal=spec.declared_terminal,
-                              forge_pin=spec.forge_pin, age_seconds=spec.age_seconds)
-        raw = fleet.unsigned(request) if spec.strip_mac else fleet.sign(spec.terminal_id, request)
+        if spec.operation == "reversal":
+            request = fleet.build_reversal(spec.original)
+        else:
+            # La puce de la VRAIE carte signe le paiement. Une copie (piste magnetique, donnees
+            # volees) n'a pas de puce : `emv` vaut alors "none" ou "forged".
+            chip, icc = None, spec.icc
+            if icc is None and spec.entry_mode[:2] in ENTRY_WITH_CHIP:
+                if spec.emv == "forged":
+                    icc = build_icc(secrets.token_bytes(8), 1, secrets.token_bytes(4))
+                elif spec.emv == "auto":
+                    chip = getattr(state, "chips", {}).get(spec.pan)
+            request = fleet.build(spec.terminal_id, spec.pan, spec.amount, spec.merchant_id,
+                                  spec.mcc, spec.entry_mode, spec.pin,
+                                  declared_terminal=spec.declared_terminal,
+                                  forge_pin=spec.forge_pin, age_seconds=spec.age_seconds,
+                                  processing_code=PROC_BALANCE if spec.operation == "balance" else None,
+                                  chip=chip, icc=icc)
+            fleet.remember(spec.terminal_id, request)
+        raw = (fleet.unsigned(request) if spec.strip_mac
+               else fleet.sign(spec.terminal_id, request, spec.sign_key))
         if spec.tamper_amount is not None:
             raw = _tamper(raw, round(spec.amount * 100), round(spec.tamper_amount * 100))
         frames, request_view = [raw] * spec.copies, describe_request(raw, spec.pan)
@@ -154,51 +203,54 @@ async def run_payment(state, spec: PaymentSpec) -> dict:
 def build_trace(state, spec: PaymentSpec, request_view: dict, exchange, events: list[dict],
                 n_frames: int) -> dict:
     key_owner = spec.terminal_id if spec.terminal_id in state.fleet._keys else None
-    responses = []
+    responses, balance = [], None
     for raw in exchange.responses:
         if key_owner:
             parsed = state.fleet.read_response(key_owner, raw)
         else:
             parsed = {"code": None, "mac_valid": False}
+        if parsed["mac_valid"] and parsed.get("fields", {}).get("54"):
+            balance = decode_balance(parsed["fields"]["54"])     # lu par le terminal dans DE54
         responses.append({"code": parsed["code"], "mac_valid": parsed["mac_valid"],
-                          "text": RC_TEXT.get(parsed["code"] or "", "No readable response")})
+                          "text": RC_TEXT.get(parsed["code"] or "", "Aucune réponse lisible")})
 
     decisive = events[-1] if events else None
     security = decisive if decisive and decisive.get("type") == "security" else None
-    transaction = decisive if decisive and decisive.get("type") == "transaction" else None
+    transaction = decisive if decisive and decisive.get("type") in (
+        "transaction", "reversal", "inquiry") else None
     failed_key = REASON_STEP.get(security["reason"]) if security else None
     if not exchange.connected and failed_key is None:
         failed_key = "tls"
     spec_terminal = TERMINAL_BY_ID.get(spec.cert)
 
     details = {
-        "tls": (f"{exchange.tls_version}, {exchange.tls_cipher}. The gateway proved its identity "
-                f"and the terminal presented certificate {spec.cert}."
-                if exchange.connected else "No secure channel could be opened."),
-        "quarantine": "This terminal is allowed to talk to the gateway.",
-        "keys": f"MAC key TAK-{spec.cert} and PIN key TPK-{spec.cert} found. They never leave the HSM.",
-        "rate": f"At most {state.limiter.max_per_second} messages per second per terminal.",
-        "syntax": f"Valid {request_view.get('mti') or '0100'} authorization request, "
-                  f"{request_view.get('bytes')} bytes.",
-        "mac": "The seal recomputed inside the HSM equals field 64: nothing was changed in transit.",
-        "identity": f"Certificate and field 41 both say {spec.cert}.",
-        "replay": "Timestamp within 2 minutes and (terminal, trace number, time) never seen before.",
-        "card": "Luhn check passed. The card number was replaced by a token before any logging.",
-        "pin": ("PIN block decrypted with the terminal key and re-encrypted with the bank zone "
-                "key, all inside the HSM." if spec.pin else "No PIN in this message."),
+        "tls": (f"{exchange.tls_version}, {exchange.tls_cipher}. La passerelle a prouvé son identité "
+                f"et le terminal a présenté le certificat {spec.cert}."
+                if exchange.connected else "Aucun canal sécurisé n'a pu être ouvert."),
+        "quarantine": "Ce terminal est autorisé à parler à la passerelle.",
+        "keys": f"Clé MAC TAK-{spec.cert} et clé PIN TPK-{spec.cert} trouvées. Elles ne quittent jamais le HSM.",
+        "rate": f"Au plus {state.limiter.max_per_second} messages par seconde et par terminal.",
+        "syntax": f"{MESSAGE_KINDS.get(request_view.get('mti'), 'Message')} {request_view.get('mti') or '0100'} valide, "
+                  f"{request_view.get('bytes')} octets.",
+        "mac": "Le sceau recalculé dans le HSM est égal au champ 64 : rien n'a été modifié en chemin.",
+        "identity": f"Le certificat et le champ 41 indiquent tous deux {spec.cert}.",
+        "replay": "Horodatage à moins de 2 minutes et (terminal, numéro de trace, heure) jamais vu.",
+        "card": "Contrôle de Luhn réussi. Le numéro de carte a été remplacé par un jeton avant toute journalisation.",
+        "pin": ("PIN block déchiffré avec la clé du terminal puis rechiffré avec la clé de zone "
+                "de la banque, le tout dans le HSM." if spec.pin else "Pas de code PIN dans ce message."),
     }
     steps, reached_fail = [], False
     for key, title in STEPS:
         if reached_fail:
             steps.append({"key": key, "title": title, "status": "skipped",
-                          "detail": "Not reached: the message was already refused."})
+                          "detail": "Non atteint : le message était déjà refusé."})
             continue
         if key == failed_key:
             reached_fail = True
             reason = security["reason"] if security else "TLS_REFUSED"
-            detail = FAIL_TEXT.get(reason, "Refused.")
+            detail = FAIL_TEXT.get(reason, "Refusé.")
             if security and security.get("detail"):
-                detail += f" Detail: {security['detail']}."
+                detail += f" Détail : {security['detail']}."
             steps.append({"key": key, "title": title, "status": "failed", "detail": detail})
             continue
         if key == "pin" and not spec.pin:
@@ -216,16 +268,16 @@ def build_trace(state, spec: PaymentSpec, request_view: dict, exchange, events: 
             last = responses[-1] if responses else None
             ok = bool(last and last["mac_valid"])
             steps.append({"key": key, "title": title, "status": "passed" if ok else "info",
-                          "detail": (f"Response code {last['code']} ({last['text']}), sealed by "
-                                     "the gateway and verified by the terminal.") if ok
-                          else "No sealed response received."})
+                          "detail": (f"Code réponse {last['code']} ({last['text']}), scellé par "
+                                     "la passerelle et vérifié par le terminal.") if ok
+                          else "Aucune réponse scellée reçue."})
             continue
         steps.append({"key": key, "title": title, "status": "passed", "detail": details[key]})
 
     # Meme refuse (controle de securite ou IA), le message recoit une reponse signee.
     if steps[-1]["status"] == "skipped" and responses and responses[-1]["mac_valid"]:
         steps[-1] = {"key": "response", "title": STEPS[-1][1], "status": "passed",
-                     "detail": f"Refusal code {responses[-1]['code']} sealed by the gateway."}
+                     "detail": f"Code de refus {responses[-1]['code']} scellé par la passerelle."}
 
     final_code = (transaction or {}).get("response_code") or (
         security.get("response_code") if security else None) or (
@@ -247,8 +299,8 @@ def build_trace(state, spec: PaymentSpec, request_view: dict, exchange, events: 
         "events": [_public_event(e) for e in events[-12:]],
         "result": {
             "approved": approved, "code": final_code,
-            "text": RC_TEXT.get(final_code or "", "Connection refused" if not exchange.responses
-                                else "Refused"),
+            "text": RC_TEXT.get(final_code or "", "Connexion refusée" if not exchange.responses
+                                else "Refusé"),
             "decision": (transaction or {}).get("decision"),
             "score_b": (transaction or {}).get("score_b"),
             "score_a": (transaction or {}).get("score_a"),
@@ -257,35 +309,51 @@ def build_trace(state, spec: PaymentSpec, request_view: dict, exchange, events: 
             "reason": security["reason"] if security else None,
             "connection_cut": exchange.error is not None,
             "amount": spec.amount, "merchant": spec.merchant_id,
+            "operation": spec.operation, "balance": balance if approved else None,
+            "stan": next((f["value"] for f in request_view.get("fields", []) if f["id"] == "11"), None),
+            "reversible": approved and spec.operation == "purchase"
+                          and (transaction or {}).get("processing_code") == "000000",
         },
         "elapsed_ms": exchange.elapsed_ms,
     }
 
 
 def _ai_step(title: str, transaction: dict | None) -> dict:
+    if transaction and transaction.get("type") in ("reversal", "inquiry"):
+        what = ("Une annulation ne peut que rendre de l'argent" if transaction["type"] == "reversal"
+                else "Une consultation de solde ne déplace pas d'argent")
+        return {"key": "ai", "title": title, "status": "info",
+                "detail": f"{what} : l'IA antifraude n'est pas interrogée."}
     if not transaction or transaction.get("decision") is None:
-        detail = ("Card unknown to the bank: nothing to score." if transaction
-                  else "Not reached.")
+        detail = ("Carte inconnue de la banque : rien à évaluer." if transaction
+                  else "Non atteint.")
         return {"key": "ai", "title": title, "status": "info" if transaction else "skipped",
                 "detail": detail}
     decision = transaction["decision"]
-    scores = (f"Engine B (supervised) score {transaction.get('score_b')}, "
-              f"engine A (anomaly) score {transaction.get('score_a')}.")
+    scores = (f"Moteur B (supervisé) : score {transaction.get('score_b')}, "
+              f"moteur A (anomalies) : score {transaction.get('score_a')}.")
     if decision == "DECLINE":
         return {"key": "ai", "title": title, "status": "failed",
-                "detail": f"DECLINE. {scores}", "reasons": transaction.get("reasons") or []}
+                "detail": f"Refusé : le score du moteur B dépasse le seuil de refus. {scores}", "reasons": transaction.get("reasons") or []}
     if decision == "REVIEW":
         return {"key": "ai", "title": title, "status": "warning",
-                "detail": f"REVIEW: allowed, but an analyst and the customer are asked to "
-                          f"confirm. {scores}", "reasons": transaction.get("reasons") or []}
-    return {"key": "ai", "title": title, "status": "passed", "detail": f"APPROVE. {scores}"}
+                "detail": f"Revue : autorisé, mais un analyste et le client doivent "
+                          f"confirmer. {scores}", "reasons": transaction.get("reasons") or []}
+    return {"key": "ai", "title": title, "status": "passed", "detail": f"Rien d'inhabituel. {scores}"}
 
 
 def _issuer_step(title: str, transaction: dict | None) -> dict:
     if not transaction or "issuer" not in transaction:
         return {"key": "issuer", "title": title, "status": "skipped",
-                "detail": "Not reached: the issuer bank was not asked."}
+                "detail": "Non atteint : la banque émettrice n'a pas été interrogée."}
     code = transaction.get("response_code")
     ok = code == "00"
-    return {"key": "issuer", "title": title, "status": "passed" if ok else "failed",
-            "detail": f"{RC_TEXT.get(code, code)} ({transaction['issuer']})."}
+    text, why = RC_TEXT.get(code, str(code)), str(transaction["issuer"])
+    if ok:
+        detail = transaction.get("issuer_detail") or (
+            "Accepté : carte active, réglages, plafond et solde vérifiés. Le compte est débité.")
+        if transaction.get("emv"):
+            detail += f" Cryptogramme EMV de la puce vérifié ({transaction['emv']})."
+    else:
+        detail = f"{text}." if why.lower() in text.lower() else f"{text} ({why})."
+    return {"key": "issuer", "title": title, "status": "passed" if ok else "failed", "detail": detail}

@@ -2,8 +2,9 @@ import { useEffect } from "react";
 import { when } from "../api.js";
 import Icon from "../components/Icon.jsx";
 import { ReviewPrompt } from "../components/Activity.jsx";
+import { Disputes } from "../components/CardExtras.jsx";
 
-const ICON = { review: "alert", fraud: "shield", card: "card", pin: "lock", otp: "lock", info: "info" };
+const ICON = { review: "alert", fraud: "shield", card: "card", pin: "lock", otp: "lock", info: "info", "3ds": "shield" };
 const TONE = { fraud: "red", pin: "amber", review: "amber" };
 
 export default function Inbox({ api, notes, refresh, notify, setOverview }) {
@@ -16,7 +17,7 @@ export default function Inbox({ api, notes, refresh, notify, setOverview }) {
   function answered(result, mine, error) {
     if (error) return notify(error);
     setOverview(result.overview);
-    notify(mine ? "Payment confirmed" : "Card frozen, payment refunded");
+    notify(mine ? "Paiement confirmé" : "Carte bloquée, paiement remboursé");
     refresh();
   }
   const prompts = notes.filter((n) => n.needs_answer);
@@ -28,7 +29,7 @@ export default function Inbox({ api, notes, refresh, notify, setOverview }) {
       <div className="stack">
         {prompts.map((note) => <ReviewPrompt key={note.id} note={note} api={api} onDone={answered} />)}
         <div className="list">
-          {rest.length === 0 && prompts.length === 0 && <div className="empty">No notifications</div>}
+          {rest.length === 0 && prompts.length === 0 && <div className="empty">Aucune notification. Les alertes de paiement et les codes de confirmation arrivent ici.</div>}
           {rest.map((note) => (
             <div key={note.id} className="list-row" style={{ alignItems: "flex-start" }}>
               <span className={`avatar ${TONE[note.kind] || ""}`}><Icon name={ICON[note.kind] || "info"} size={18} /></span>
@@ -39,6 +40,7 @@ export default function Inbox({ api, notes, refresh, notify, setOverview }) {
             </div>
           ))}
         </div>
+        <Disputes api={api} notes={notes} />
       </div>
     </div>
   );

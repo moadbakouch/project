@@ -37,135 +37,149 @@ class Rule:
 # raison de l'evenement -> regles, de la moins grave a la plus grave
 RULES: dict[str, list[Rule]] = {
     "TLS_REFUSED": [
-        Rule("ROGUE_TERMINAL", "high", "Untrusted device refused at the door (mTLS)",
-             "A device tried to connect without a certificate signed by the SecuMon-IA "
-             "authority. The TLS 1.3 handshake was refused before any payment data was read.",
-             "Check the source address. Nothing to block: the device never got in."),
-        Rule("TLS_SCAN", "critical", "Repeated untrusted connection attempts",
-             "The same source keeps knocking with untrusted certificates: scan or brute force.",
-             "Block the source address at the firewall.", threshold=5),
+        Rule("ROGUE_TERMINAL", "high", "Appareil non fiable refusé à l'entrée (mTLS)",
+             "Un appareil a tenté de se connecter sans certificat signé par l'autorité "
+             "SecuMon-IA. La poignée de main TLS 1.3 a été refusée avant toute lecture de "
+             "données de paiement.",
+             "Vérifier l'adresse source. Rien à bloquer : l'appareil n'est jamais entré."),
+        Rule("TLS_SCAN", "critical", "Tentatives répétées de connexion non fiable",
+             "La même source insiste avec des certificats non fiables : scan ou force brute.",
+             "Bloquer l'adresse source sur le pare-feu.", threshold=5),
     ],
     "NO_KEY": [
-        Rule("UNPROVISIONED_TERMINAL", "medium", "Valid certificate but no keys in the HSM",
-             "The terminal owns a genuine certificate but was never given its MAC key "
-             "(key ceremony not done), so it cannot sign payments.",
-             "Run the key ceremony for this terminal or revoke its certificate."),
+        Rule("UNPROVISIONED_TERMINAL", "medium", "Certificat valide mais aucune clé dans le HSM",
+             "Le terminal possède un certificat authentique mais n'a jamais reçu sa clé MAC "
+             "(cérémonie de clés non faite) : il ne peut pas signer de paiements.",
+             "Faire la cérémonie de clés pour ce terminal ou révoquer son certificat."),
     ],
     "TERMINAL_BLOCKED": [
-        Rule("QUARANTINE_HIT", "low", "Quarantined terminal tried to reconnect",
-             "A terminal placed in quarantine by the SOC tried to open a session.",
-             "Keep it in quarantine until the device has been inspected."),
+        Rule("QUARANTINE_HIT", "low", "Un terminal en quarantaine a tenté de se reconnecter",
+             "Un terminal mis en quarantaine par le SOC a tenté d'ouvrir une session.",
+             "Le garder en quarantaine jusqu'à l'inspection de l'appareil."),
     ],
     "MAC_INVALID": [
-        Rule("MESSAGE_TAMPERING", "high", "Payment message altered in transit",
-             "The seal (AES-CMAC, field 64) does not match the message: a field was "
-             "modified after signing, or the message was not signed with the terminal key.",
-             "Inspect the link between the terminal and the gateway."),
-        Rule("MAC_BRUTE_FORCE", "critical", "Repeated invalid seals: key guessing",
-             "Several messages with a wrong seal in a short time: someone is trying to "
-             "forge messages for this terminal.",
-             "Quarantine the terminal and rotate its keys.", threshold=3),
+        Rule("MESSAGE_TAMPERING", "high", "Message de paiement altéré en transit",
+             "Le sceau (AES-CMAC, champ 64) ne correspond pas au message : un champ a été "
+             "modifié après la signature, ou le message n'a pas été signé avec la clé du terminal.",
+             "Inspecter la liaison entre le terminal et la passerelle."),
+        Rule("MAC_BRUTE_FORCE", "critical", "Sceaux invalides répétés : recherche de clé",
+             "Plusieurs messages au sceau erroné en peu de temps : quelqu'un essaie de "
+             "forger des messages pour ce terminal.",
+             "Mettre le terminal en quarantaine et renouveler ses clés.", threshold=3),
     ],
     "REPLAY": [
-        Rule("REPLAY_ATTACK", "high", "Replayed payment message",
-             "A message that was already processed (same terminal, trace number and time) "
-             "was sent again, for example to charge a customer twice.",
-             "No money moved. Check the terminal for a recording device."),
+        Rule("REPLAY_ATTACK", "high", "Message de paiement rejoué",
+             "Un message déjà traité (même terminal, même numéro de trace, même heure) "
+             "a été renvoyé, par exemple pour débiter un client deux fois.",
+             "Aucun argent n'a bougé. Chercher un dispositif d'enregistrement sur le terminal."),
     ],
     "STALE": [
-        Rule("STALE_MESSAGE", "medium", "Message too old or clock out of sync",
-             "The message timestamp is more than two minutes away from the gateway clock: "
-             "delayed replay or a badly set clock.",
-             "Check the terminal clock."),
+        Rule("STALE_MESSAGE", "medium", "Message trop ancien ou horloge désynchronisée",
+             "L'horodatage du message s'écarte de plus de deux minutes de l'horloge de la "
+             "passerelle : rejeu différé ou horloge mal réglée.",
+             "Vérifier l'horloge du terminal."),
     ],
     "IMPERSONATION": [
-        Rule("TERMINAL_IMPERSONATION", "critical", "Terminal pretending to be another one",
-             "The certificate says one terminal, the message says another (field 41). "
-             "A compromised terminal is trying to act under a different identity.",
-             "Quarantine the terminal that presented the certificate."),
+        Rule("TERMINAL_IMPERSONATION", "critical", "Un terminal se fait passer pour un autre",
+             "Le certificat désigne un terminal, le message en désigne un autre (champ 41). "
+             "Un terminal compromis essaie d'agir sous une autre identité.",
+             "Mettre en quarantaine le terminal qui a présenté le certificat."),
     ],
     "RATE_LIMIT": [
-        Rule("FLOOD", "high", "Message flood cut by the rate limiter",
-             "The terminal sent more messages per second than allowed. "
-             "The connection was cut to protect the gateway.",
-             "Watch the terminal: a second flood means it is compromised or broken."),
-        Rule("FLOOD_REPEAT", "critical", "Repeated floods from the same terminal",
-             "The terminal flooded the gateway several times in a few minutes.",
-             "Quarantine the terminal.", threshold=2, window=300),
+        Rule("FLOOD", "high", "Flood de messages coupé par la limitation de débit",
+             "Le terminal a envoyé plus de messages par seconde que la limite autorisée. "
+             "La connexion a été coupée pour protéger la passerelle.",
+             "Surveiller le terminal : un second flood signifie qu'il est compromis ou en panne."),
+        Rule("FLOOD_REPEAT", "critical", "Floods répétés depuis le même terminal",
+             "Le terminal a inondé la passerelle plusieurs fois en quelques minutes.",
+             "Mettre le terminal en quarantaine.", threshold=2, window=300),
     ],
     "MALFORMED": [
-        Rule("MALFORMED_MESSAGE", "low", "Unreadable payment message",
-             "A message did not respect the ISO 8583 format.",
-             "Usually a bug. Repeated occurrences indicate fuzzing."),
-        Rule("PROTOCOL_FUZZING", "medium", "Protocol fuzzing suspected",
-             "Many malformed messages in a short time: someone is probing the parser.",
-             "Review the terminal software and consider quarantine.", threshold=3),
+        Rule("MALFORMED_MESSAGE", "low", "Message de paiement illisible",
+             "Un message ne respectait pas le format ISO 8583.",
+             "En général un bogue. Des répétitions indiquent du fuzzing."),
+        Rule("PROTOCOL_FUZZING", "medium", "Fuzzing du protocole suspecté",
+             "Beaucoup de messages malformés en peu de temps : quelqu'un sonde l'analyseur.",
+             "Examiner le logiciel du terminal et envisager la quarantaine.", threshold=3),
     ],
     "MTI_UNSUPPORTED": [
-        Rule("UNSUPPORTED_MESSAGE", "low", "Unsupported message type",
-             "The terminal sent a message type the gateway does not accept.",
-             "Check the terminal configuration."),
+        Rule("UNSUPPORTED_MESSAGE", "low", "Type de message non pris en charge",
+             "Le terminal a envoyé un type de message que la passerelle n'accepte pas.",
+             "Vérifier la configuration du terminal."),
     ],
     "PIN_CRYPTO_ERROR": [
-        Rule("FORGED_PIN_BLOCK", "high", "PIN block encrypted with an unknown key",
-             "The encrypted PIN could not be opened by the HSM with this terminal's PIN "
-             "key: forged block or wrong card.",
-             "Check the PIN pad of this terminal (skimmer or key mismatch)."),
+        Rule("FORGED_PIN_BLOCK", "high", "PIN block chiffré avec une clé inconnue",
+             "Le HSM n'a pas pu ouvrir le code PIN chiffré avec la clé PIN de ce terminal : "
+             "bloc forgé ou mauvaise carte.",
+             "Vérifier le clavier PIN de ce terminal (skimmer ou clés incohérentes)."),
     ],
     "PAN_INVALID": [
-        Rule("CARD_NUMBER_GUESSING", "medium", "Invalid card numbers: enumeration suspected",
-             "Several card numbers failing the Luhn check came from the same terminal.",
-             "Watch this terminal for card-number guessing.", threshold=3),
+        Rule("CARD_NUMBER_GUESSING", "medium", "Numéros de carte invalides : énumération suspectée",
+             "Plusieurs numéros de carte refusés par le contrôle de Luhn viennent du même terminal.",
+             "Surveiller ce terminal : recherche de numéros de carte possible.", threshold=3),
+    ],
+    "CERT_REVOKED": [
+        Rule("REVOKED_CERTIFICATE", "high", "Certificat révoqué présenté à la passerelle",
+             "Un appareil a présenté un certificat authentique que l'autorité a révoqué "
+             "(terminal volé, clé compromise ou certificat remplacé). La poignée de main TLS a été refusée.",
+             "Retrouver le terminal concerné dans la liste de révocation et vérifier où il se trouve."),
+    ],
+    "EMV_INVALID": [
+        Rule("CLONED_CARD", "high", "Carte clonée : cryptogramme de la puce absent ou invalide",
+             "Un paiement en magasin est arrivé sans cryptogramme valide de la puce (piste magnétique "
+             "copiée, cryptogramme inventé ou rejoué). La banque émettrice l'a refusé.",
+             "Contacter le porteur : sa carte a probablement été copiée. Inspecter le terminal.",
+             category="fraud"),
     ],
     "AUTHORIZER_ERROR": [
-        Rule("AUTHORIZATION_FAILURE", "high", "Authorization engine failed (payment refused)",
-             "The AI / issuer step crashed. The gateway refused the payment (fail closed).",
-             "Check the fraud engine service.", category="system"),
+        Rule("AUTHORIZATION_FAILURE", "high", "Panne du moteur d'autorisation (paiement refusé)",
+             "L'étape IA / banque émettrice a planté. La passerelle a refusé le paiement (refus par défaut).",
+             "Vérifier le service du moteur antifraude.", category="system"),
     ],
     "LOGIN_FAILED": [
-        Rule("LOGIN_BRUTE_FORCE", "high", "Repeated failed logins on one account",
-             "Many wrong passwords for the same online banking user.",
-             "The account is locked temporarily. Contact the customer if it continues.",
+        Rule("LOGIN_BRUTE_FORCE", "high", "Échecs de connexion répétés sur un compte",
+             "Beaucoup de mots de passe erronés pour le même utilisateur de la banque en ligne.",
+             "Le compte est verrouillé temporairement. Contacter le client si cela continue.",
              threshold=5, window=300, category="application"),
     ],
     "OTP_FAILED": [
-        Rule("OTP_GUESSING", "high", "Wrong confirmation codes for a transfer",
-             "Several wrong one-time codes were entered for the same transfer.",
-             "The transfer was cancelled. The session may be hijacked.",
+        Rule("OTP_GUESSING", "high", "Codes de confirmation erronés pour un virement",
+             "Plusieurs codes à usage unique erronés ont été saisis pour le même virement.",
+             "Le virement a été annulé. La session est peut-être détournée.",
              threshold=3, window=300, category="application"),
     ],
     "LOG_TAMPERED": [
-        Rule("LOG_TAMPERED", "critical", "Audit log has been modified",
-             "The hash chain of the event log is broken: a line was changed or removed.",
-             "Treat the server as compromised and restore the log from a trusted copy.",
+        Rule("LOG_TAMPERED", "critical", "Le journal d'audit a été modifié",
+             "La chaîne d'empreintes du journal d'événements est rompue : une ligne a été modifiée ou supprimée.",
+             "Considérer le serveur comme compromis et restaurer le journal depuis une copie de confiance.",
              category="system"),
     ],
 }
 
 # regles declenchees par les transactions (pas par une raison de securite)
 PIN_GUESSING = Rule(
-    "PIN_GUESSING", "high", "Wrong PIN entered several times",
-    "Three wrong PINs for the same card: someone is guessing the code.",
-    "The card PIN is locked by the issuer. The customer must unlock it.",
+    "PIN_GUESSING", "high", "Code PIN erroné saisi plusieurs fois",
+    "Trois codes PIN erronés pour la même carte : quelqu'un cherche le code.",
+    "Le code PIN de la carte est verrouillé par la banque émettrice. Le client doit le déverrouiller.",
     threshold=3, window=900, category="fraud")
 FRAUD_BLOCKED = Rule(
-    "FRAUD_BLOCKED", "high", "Payment refused by the fraud AI",
-    "The supervised engine gave this payment a fraud score above the decline threshold.",
-    "Contact the cardholder to confirm.", category="fraud")
+    "FRAUD_BLOCKED", "high", "Paiement refusé par l'IA antifraude",
+    "Le moteur supervisé a donné à ce paiement un score de fraude supérieur au seuil de refus.",
+    "Contacter le porteur de la carte pour confirmer.", category="fraud")
 CARD_UNDER_ATTACK = Rule(
-    "CARD_UNDER_ATTACK", "critical", "Card under attack: several payments refused by the AI",
-    "The fraud AI refused several payments on the same card in a few minutes.",
-    "Freeze the card and contact the cardholder.", threshold=2, window=600, category="fraud")
+    "CARD_UNDER_ATTACK", "critical", "Carte attaquée : plusieurs paiements refusés par l'IA",
+    "L'IA antifraude a refusé plusieurs paiements sur la même carte en quelques minutes.",
+    "Bloquer la carte et contacter le porteur.", threshold=2, window=600, category="fraud")
 FRAUD_REVIEW = Rule(
-    "FRAUD_REVIEW", "medium", "Unusual payment sent to analyst review",
-    "The payment looks unusual but not enough to refuse it. It went through and is "
-    "waiting for an analyst and for the customer's confirmation.",
-    "Open the case in Case review.", category="fraud")
+    "FRAUD_REVIEW", "medium", "Paiement inhabituel envoyé en revue à l'analyste",
+    "Le paiement paraît inhabituel, mais pas assez pour le refuser. Il est passé et "
+    "attend un analyste et la confirmation du client.",
+    "Ouvrir le dossier dans Revue des dossiers.", category="fraud")
 BEHAVIOUR = Rule(
-    "BEHAVIOUR_ANOMALY", "high", "Terminal behaving unlike its usual pattern",
-    "No rule was broken, but the volume and mix of messages from this terminal are far "
-    "from normal terminal activity (unsupervised behaviour model).",
-    "Inspect the terminal: slow flood, card testing or malfunction.", category="network")
+    "BEHAVIOUR_ANOMALY", "high", "Terminal au comportement inhabituel",
+    "Aucune règle n'est violée, mais le volume et la composition des messages de ce terminal "
+    "sont loin de l'activité normale d'un terminal (modèle comportemental non supervisé).",
+    "Inspecter le terminal : flood lent, test de cartes ou dysfonctionnement.", category="network")
 
 
 @dataclass
@@ -240,12 +254,13 @@ class IntrusionDetector:
         card = event.get("card") or event.get("token") or "unknown"
         details = {k: event.get(k) for k in ("amount", "merchant_name", "merchant_country",
                                               "score_b", "score_a", "reasons", "terminal")}
-        if event.get("response_code") in ("55", "75"):   # PIN errone, puis PIN bloque
+        # PIN errone, PIN bloque, carte retenue par le distributeur
+        if event.get("response_code") in ("55", "75", "38"):
             out += self._evaluate("TX_BAD_PIN", [PIN_GUESSING], card, "card", event, details)
         if event.get("decision") == "DECLINE":
             out += self._evaluate("TX_DECLINE", [FRAUD_BLOCKED, CARD_UNDER_ATTACK], card, "card",
                                   event, details)
-        elif event.get("decision") == "REVIEW":
+        elif event.get("decision") == "REVIEW" and event.get("response_code") == "00":
             out += self._evaluate("TX_REVIEW", [FRAUD_REVIEW], card, "card", event, details)
         return out
 

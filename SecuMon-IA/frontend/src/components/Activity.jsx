@@ -1,16 +1,17 @@
 import { fmt } from "../api.js";
-import Icon from "./Icon.jsx";
+import { CARD_TYPES } from "../labels.js";
+import Icon, { Brand } from "./Icon.jsx";
 
-const time = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const time = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
 function dayLabel(iso) {
   const d = new Date(iso);
   const now = new Date();
   const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((start(now) - start(d)) / 86400000);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  if (diff === 0) return "Aujourd'hui";
+  if (diff === 1) return "Hier";
+  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 }
 
 // Releve groupe par jour, comme dans une application bancaire.
@@ -34,25 +35,26 @@ function TransactionRow({ line }) {
   const incoming = line.amount > 0;
   const pending = line.review === "pending";
   const tone = declined ? "red" : pending ? "amber" : incoming ? "green" : "";
-  const where = line.place ? ` · ${line.place}` : "";
   return (
     <div className="list-row">
       <span className={`avatar ${tone}`}>
-        {declined ? <Icon name="x" size={16} /> : line.kind === "transfer" ? <Icon name="transfer" size={16} />
-          : line.kind === "refund" ? <Icon name="arrowDown" size={16} /> : line.title.trim()[0].toUpperCase()}
+        {declined ? <Icon name="x" size={18} /> : line.kind === "transfer" ? <Icon name="transfer" size={18} />
+          : line.kind === "refund" ? <Icon name="arrowDown" size={18} /> : line.title.trim()[0].toUpperCase()}
       </span>
       <div className="grow">
         <div className="title">{line.title}</div>
         <div className="sub">
-          {declined ? <span className="bad-text">{line.reason.startsWith("Blocked") ? line.reason : `Declined. ${line.reason}`}</span>
-            : pending ? <span className="warn-text">Needs your confirmation</span>
-            : line.review === "disputed" ? <span className="bad-text">Reported, refunded</span>
-            : `${time(line.ts)}${where}`}
-          {(declined || pending) && ` · ${time(line.ts)}`}
+          {declined ? <span className="bad-text">{line.reason.startsWith("Bloqué") ? line.reason : `Refusé. ${line.reason}`}</span>
+            : pending ? <span className="warn-text">À confirmer par vous</span>
+            : line.review === "disputed" ? <span className="bad-text">Signalé, remboursé</span>
+            : line.place || " "}
         </div>
       </div>
-      <div className={`amount ${declined ? "void" : incoming ? "in" : ""}`}>
-        {declined ? fmt(line.amount_abs) : `${incoming ? "+" : "-"}${fmt(Math.abs(line.amount))}`}
+      <div className="tx-side">
+        <span className={`amount ${declined ? "void" : incoming ? "in" : ""}`}>
+          {declined ? fmt(line.amount_abs) : `${incoming ? "+" : "−"}${fmt(Math.abs(line.amount))}`}
+        </span>
+        <span className="sub num">{time(line.ts)}</span>
       </div>
     </div>
   );
@@ -71,11 +73,11 @@ export function ReviewPrompt({ note, api, onDone }) {
     <div className="notice amber">
       <Icon name="alert" />
       <div className="grow">
-        <strong>Did you make this payment?</strong>
+        <strong>Avez-vous fait ce paiement ?</strong>
         <p>{note.body}</p>
         <div className="row wrap" style={{ marginTop: 10 }}>
-          <button className="btn sm" onClick={() => answer(true)}>Yes, it was me</button>
-          <button className="btn sm danger" onClick={() => answer(false)}>No, block my card</button>
+          <button className="btn sm" onClick={() => answer(true)}>Oui, c'était moi</button>
+          <button className="btn sm danger" onClick={() => answer(false)}>Non, bloquez ma carte</button>
         </div>
       </div>
     </div>
@@ -83,15 +85,14 @@ export function ReviewPrompt({ note, api, onDone }) {
 }
 
 export function PlasticCard({ card, name }) {
+  const frozen = card.status === "frozen";
   return (
-    <div className={`plastic ${card.status === "frozen" ? "frozen" : ""}`}>
-      <div className="row between"><span className="name">SecuBank</span>
-        <span className="small" style={{ textTransform: "capitalize" }}>{card.status === "frozen" ? "Frozen" : card.type}</span></div>
+    <div className={`plastic ${frozen ? "frozen" : ""}`}>
+      <div className="row between"><Brand /><span className="small kind" style={{ display: "inline-block" }}>{frozen ? "Bloquée" : CARD_TYPES[card.type] || card.type}</span></div>
+      <span className="chip" />
       <div>
         <div className="digits">•••• {card.last4}</div>
-        <div className="meta" style={{ marginTop: 8 }}>
-          <span>{name}</span><span>{card.expiry}</span><span>{card.brand}</span>
-        </div>
+        <div className="meta"><span>{name}</span><span className="num">{card.expiry}</span><b>{card.brand}</b></div>
       </div>
     </div>
   );

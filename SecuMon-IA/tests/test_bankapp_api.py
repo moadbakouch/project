@@ -152,7 +152,8 @@ def test_test_de_carte_arrete_par_l_ia_puis_carte_gelee(client, analyst, amina):
 
 def test_devinette_du_pin_bloque_le_pin_puis_deblocage_avec_mot_de_passe(client, analyst, amina):
     result = _run(client, analyst, "pin_guessing")
-    assert [a["code"] for a in result["attempts"]] == ["55", "55", "75", "75"]
+    # 3e erreur au distributeur : code PIN verrouille ET carte retenue (38), puis carte bloquee.
+    assert [a["code"] for a in result["attempts"]] == ["55", "55", "38", "62"]
     assert "PIN_GUESSING" in {a["rule"] for a in result["alerts"]}
     card = client.get("/api/overview", headers=amina).json()["cards"][0]
     assert card["pin_locked"]
@@ -233,3 +234,45 @@ def test_agent_desactivable_et_modele_documente(client, analyst):
     assert model["meta"]["source"] == "demo" and 0 < model["policy"]["review_b"] <= model["policy"]["decline_b"]
     assert model["meta"]["test"]["pr_auc_b"] > 0.6
     assert len(client.get("/api/lab/scenarios", headers=analyst).json()) >= 20
+
+
+def test_scenarios_enchaines_ne_se_contaminent_pas(client, analyst):
+    """Sans reset entre deux lancements, le resultat d'un scenario ne depend pas du precedent."""
+    _run(client, analyst, "slow_flood")                    # met un terminal en quarantaine
+    _run(client, analyst, "mac_bruteforce")                # idem, sur le terminal du scenario suivant
+    assert _run(client, analyst, "tamper_amount")["trace"]["result"]["blocked_by"] == "mac"
+    _run(client, analyst, "cnp_burst")                     # rafale sur le terminal e-commerce
+    big = _run(client, analyst, "big_online")
+    assert all(a["blocked_by"] in (None, "ai", "issuer") for a in big["attempts"])
+    _run(client, analyst, "card_testing")                  # l'agent bloque la carte
+    guess = _run(client, analyst, "pin_guessing")
+    assert "verrouillé après 3 essais" in guess["headline"]
+    assert [a["code"] for a in guess["attempts"][:3]] == ["55", "55", "38"]
+    # L'historique du SOC, lui, est conserve.
+    assert len(client.get("/api/soc/alerts", headers=analyst).json()) >= 5
+
+
+def test_l_attaque_ne_pollue_pas_la_velocite_du_vrai_client(client, analyst, amina):
+    _run(client, analyst, "cnp_burst")
+    _run(client, analyst, "replay")                        # remet la carte en service
+    card = client.get("/api/overview", headers=amina).json()["cards"][0]
+    body = {"card_id": card["id"], "merchant_id": "SB-MARCHE-CASA", "amount": 120,
+            "method": "chip", "pin": "4821"}
+    result = client.post("/api/pay", headers=amina, json=body).json()["trace"]["result"]
+    assert result["approved"] and result["decision"] == "APPROVE"
+
+
+def test_erreurs_de_validation_en_francais_et_iban_valide(client, analyst, amina):
+    overview = client.get("/api/overview", headers=amina).json()
+    body = {"card_id": overview["cards"][0]["id"], "merchant_id": "SB-MARCHE-CASA",
+            "amount": 10_000_000, "method": "chip", "pin": "4821"}
+    response = client.post("/api/pay", headers=amina, json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Montant : la valeur maximale est 50 000."
+    for account in overview["accounts"]:
+        iban = account["iban"].replace(" ", "")
+        assert len(iban) == 28 and iban.startswith("MA")
+        moved = iban[4:] + iban[:4]
+        assert int("".join(str(int(c, 36)) for c in moved)) % 97 == 1     # controle ISO 13616
+        rib = iban[4:]
+        assert 97 - int(rib[:22]) * 100 % 97 == int(rib[22:])              # cle RIB

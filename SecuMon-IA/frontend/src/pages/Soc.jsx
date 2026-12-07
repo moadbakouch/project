@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 import { clock, fmt } from "../api.js";
 import { usePoll } from "../App.jsx";
-import { ACTIONS, REASONS } from "../labels.js";
+import { ACTIONS, DECISIONS, EVENT_TYPES, REASONS } from "../labels.js";
 
 function describe(e) {
   if (e.type === "security") return `${REASONS[e.reason] || e.reason}${e.detail ? `: ${e.detail}` : ""}`;
   if (e.type === "transaction") {
-    return `${fmt(e.amount)} MAD, ${e.merchant_name || e.merchant || "unknown merchant"}, code ${e.response_code}${e.decision ? `, ${e.decision}` : ""}`;
+    return `${fmt(e.amount)} MAD, ${e.merchant_name || e.merchant || "commerçant inconnu"}, code ${e.response_code}${e.decision ? `, ${DECISIONS[e.decision] || e.decision}` : ""}`;
   }
   if (e.type === "response") return `${ACTIONS[e.action] || e.action}: ${e.target} (${e.automatic ? "agent" : e.by})`;
   return e.detail || e.action || e.type;
@@ -38,7 +38,7 @@ export default function Soc({ api, overview, refresh, notify }) {
   }, [api, overview]);
   usePoll(load, 2000, [load]);
 
-  if (!overview) return <div className="row muted"><span className="spinner" />Loading</div>;
+  if (!overview) return <div className="row muted"><span className="spinner" />Chargement</div>;
   const c = overview.counters;
   const blocked = Object.entries(overview.blocked_attacks).sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...blocked.map(([, n]) => n));
@@ -52,31 +52,31 @@ export default function Soc({ api, overview, refresh, notify }) {
 
   return (
     <div className="stack lg">
-      <div className="page-head"><h1>Events</h1><span className="small muted">Auto-refresh 2 s</span></div>
+      <div className="page-head"><h1>Événements</h1><span className="small muted">Actualisation automatique, 2 s</span></div>
 
       <div className="stats">
-        <div className="stat"><span>Payments</span><b>{c.transactions || 0}</b></div>
-        <div className="stat"><span>Approved</span><b>{c.approved || 0}</b></div>
-        <div className="stat"><span>Declined by fraud engine</span><b>{c.fraud_declined || 0}</b></div>
-        <div className="stat"><span>Sent to review</span><b>{c.fraud_review || 0}</b></div>
-        <div className="stat"><span>Security events</span><b>{c.security_events || 0}</b></div>
-        <div className={`stat ${overview.open_alerts ? "alert" : ""}`}><span>Open alerts</span><b>{overview.open_alerts}</b></div>
+        <div className="stat"><span>Paiements</span><b>{c.transactions || 0}</b></div>
+        <div className="stat"><span>Acceptés</span><b>{c.approved || 0}</b></div>
+        <div className="stat"><span>Refusés par le moteur de fraude</span><b>{c.fraud_declined || 0}</b></div>
+        <div className="stat"><span>Envoyés en revue</span><b>{c.fraud_review || 0}</b></div>
+        <div className="stat"><span>Événements de sécurité</span><b>{c.security_events || 0}</b></div>
+        <div className={`stat ${overview.open_alerts ? "alert" : ""}`}><span>Alertes ouvertes</span><b>{overview.open_alerts}</b></div>
       </div>
 
       <div className="cols">
         <section className="panel">
-          <div className="panel-head"><h2>Event log</h2><span className="small muted">{events.length} shown, tokens only</span></div>
-          {events.length === 0 ? <div className="empty">No events</div> : (
+          <div className="panel-head"><h2>Journal d'événements</h2><span className="small muted">{events.length} affichés, jetons uniquement</span></div>
+          {events.length === 0 ? <div className="empty">Aucun événement</div> : (
             <div className="feed table-wrap">
               <table className="table">
-                <thead><tr><th>Time</th><th className="hide-sm">Type</th><th className="hide-sm">Source</th><th>Detail</th></tr></thead>
+                <thead><tr><th>Heure</th><th className="hide-sm">Type</th><th className="hide-sm">Source</th><th>Détail</th></tr></thead>
                 <tbody>
                   {[...events].reverse().map((e) => (
                     <tr key={e.seq}>
                       <td className="mono small">{clock(e.ts)}</td>
-                      <td className="hide-sm" style={{ whiteSpace: "nowrap" }}><span className={`dot ${tone(e)}`} />{e.type}</td>
-                      <td className="mono small hide-sm">{e.terminal || e.user || "system"}</td>
-                      <td><span className="show-sm"><span className={`dot ${tone(e)}`} /><span className="mono small">{e.terminal || e.user || "system"}</span> </span>{describe(e)}</td>
+                      <td className="hide-sm" style={{ whiteSpace: "nowrap" }}><span className={`dot ${tone(e)}`} />{EVENT_TYPES[e.type] || e.type}</td>
+                      <td className="mono small hide-sm">{e.terminal || e.user || "système"}</td>
+                      <td><span className="show-sm"><span className={`dot ${tone(e)}`} /><span className="mono small">{e.terminal || e.user || "système"}</span> </span>{describe(e)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -87,18 +87,18 @@ export default function Soc({ api, overview, refresh, notify }) {
 
         <div className="stack">
           <section className="panel">
-            <div className="panel-head"><h2>Automatic response</h2>
-              <button className="switch" role="switch" aria-checked={overview.agent.enabled} aria-label="Automatic response" onClick={toggleAgent} /></div>
+            <div className="panel-head"><h2>Réponse automatique</h2>
+              <button className="switch" role="switch" aria-checked={overview.agent.enabled} aria-label="Réponse automatique" onClick={toggleAgent} /></div>
             <div className="table-wrap"><table className="table">
-              <thead><tr><th>Trigger</th><th>Action</th></tr></thead>
+              <thead><tr><th>Déclencheur</th><th>Action</th></tr></thead>
               <tbody>{overview.agent.playbooks.map((p) => (<tr key={p.when}><td>{p.when}</td><td>{p.then}</td></tr>))}</tbody>
             </table></div>
           </section>
 
           <section className="panel">
-            <div className="panel-head"><h2>Refused by control</h2></div>
+            <div className="panel-head"><h2>Refus par contrôle</h2></div>
             <div className="panel-body">
-              {blocked.length === 0 ? <span className="muted">None</span> : blocked.map(([reason, n]) => (
+              {blocked.length === 0 ? <span className="muted">Aucun</span> : blocked.map(([reason, n]) => (
                 <div className="bar-row" key={reason}>
                   <span>{REASONS[reason] || reason}</span>
                   <span className="bar"><i style={{ width: `${(n / max) * 100}%` }} /></span>
@@ -110,8 +110,8 @@ export default function Soc({ api, overview, refresh, notify }) {
 
           <section className="panel">
             <div className="panel-head"><h2>Actions</h2>
-              {overview.quarantined.length > 0 && <span className="tag amber">{overview.quarantined.length} quarantined</span>}</div>
-            {overview.actions.length === 0 ? <div className="empty">None</div> : (
+              {overview.quarantined.length > 0 && <span className="tag amber">{overview.quarantined.length} en quarantaine</span>}</div>
+            {overview.actions.length === 0 ? <div className="empty">Aucune</div> : (
               <div className="table-wrap"><table className="table"><tbody>
                 {overview.actions.slice(0, 8).map((a, i) => (
                   <tr key={i}><td className="mono small">{clock(a.ts)}</td><td>{ACTIONS[a.action] || a.action}</td>

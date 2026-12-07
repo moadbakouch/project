@@ -19,7 +19,7 @@ from pathlib import Path
 
 from bankapp import catalog, pki
 from bankapp.auth import AuthService
-from bankapp.bank import Bank, local_now
+from bankapp.bank import SELF_FREEZE, Bank, local_now
 from bankapp.terminals import TerminalFleet
 from secumon.agent.responder import ResponseAgent
 from secumon.fraud import synthetic
@@ -109,7 +109,9 @@ class DemoState:
         # Les composants sont lus a chaque connexion : un reset() les remplace sans redemarrer.
         await handle_connection(reader, writer, self.tls_ctx, self.hsm, self.guard, self.limiter,
                                 self.tokenizer, self.events, self.zpk, blocklist=self.blocklist,
-                                authorizer=self.pipeline)
+                                authorizer=self.pipeline,
+                                reverser=getattr(self, "reverser", None),
+                                inquirer=getattr(self, "inquirer", None))
 
     # --- partie reinitialisable ------------------------------------------------------------------
     def _build_runtime(self) -> None:
@@ -146,20 +148,52 @@ class DemoState:
                            self.behaviour.observe):
             self.events.subscribe(subscriber)
         self.events.write(type="system", action="DEMO_READY",
-                          detail="demo state initialised, hash chain started")
+                          detail="démonstration initialisée, chaîne d'empreintes démarrée")
+        # Extensions (PLAN.md) : import tardif, elles importent elles-memes bankapp.
+        from bankapp import features_customer, features_fraud, features_payments, features_soc
+        for extension in (features_customer, features_payments, features_fraud, features_soc):
+            extension.attach(self)
 
     def reset(self) -> None:
         self._build_runtime()
+
+    # --- laboratoire : chaque scenario part d'une surface d'attaque propre -----------------------
+    def prepare_scenario(self, victim: str):
+        """Efface les EFFETS des attaques precedentes (quarantaines, compteurs de debit, verrous,
+        carte bloquee par la securite) pour que le resultat d'un scenario ne depende pas du
+        precedent. L'historique du SOC (alertes, actions, journal) est conserve. Renvoie une
+        fonction a appeler apres le scenario : elle retire l'attaque de l'historique de velocite,
+        sinon les paiements suivants du vrai client seraient juges sur ceux du fraudeur."""
+        for entry in self.blocklist.entries():
+            self.soc.release(entry["terminal"], "laboratoire")
+        store = MemoryStore()
+        self.guard, self.limiter = ReplayGuard(store), RateLimiter(store, RATE_LIMIT)
+        self.behaviour.reset()
+        self.auth.reset_lockouts()
+        for card_id in self.user_cards.get(victim, []):
+            card = self.bank.cards[card_id]
+            restored = card.pin_locked
+            self.bank.unlock_pin(card)
+            # Un blocage voulu par le client reste en place : c'est une defense a part entiere.
+            if card.status == "frozen" and card.freeze_reason != SELF_FREEZE:
+                self.bank.unfreeze(card)
+                restored = True
+            if restored:
+                self.bank.notify(card.user_id, "info", "Carte remise en service",
+                                 "Le laboratoire d'attaques a déverrouillé votre carte pour un "
+                                 "nouveau scénario.")
+        snapshot = self.features.snapshot()
+        return lambda: self.features.restore(snapshot)
 
     def _seed_personas(self) -> None:
         today = local_now().date()
         first_day = today - timedelta(days=HISTORY_DAYS)
         for index, persona in enumerate(p for p in catalog.PERSONAS if p.role == "customer"):
             rng = random.Random(self.seed + 100 + index)
-            account = self.bank.open_account(persona.username, persona.name, "Current account",
+            account = self.bank.open_account(persona.username, persona.name, "Compte courant",
                                              persona.balance)
             if persona.savings is not None:
-                self.bank.open_account(persona.username, persona.name, "Savings account",
+                self.bank.open_account(persona.username, persona.name, "Compte épargne",
                                        persona.savings, kind="savings")
             profile = dataclasses.replace(
                 synthetic.make_profile(rng, persona.city, first_day, income=persona.income,
@@ -241,7 +275,7 @@ class DemoState:
         result = verify_chain(self.log_path, self._log_key)
         if not result["ok"]:
             self.security_event(reason="LOG_TAMPERED",
-                                detail=f"hash chain broken at line {result['broken_at']} "
+                                detail=f"chaîne d'empreintes rompue à la ligne {result['broken_at']} "
                                        f"({result['code']})")
         return result
 

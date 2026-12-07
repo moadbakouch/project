@@ -7,6 +7,7 @@ ECDSA P-256. Ne jamais utiliser en production.
 from __future__ import annotations
 
 import ipaddress
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -110,3 +111,97 @@ def ensure(pki_dir: str | Path, terminals: list[str]) -> Path:
         if cert.not_valid_after_utc - datetime.now(timezone.utc) > timedelta(days=7):
             return pki
     return generate(pki, terminals)
+
+
+# --- revocation ------------------------------------------------------------------------------
+REVOCATION_REASONS = {
+    "key_compromise": x509.ReasonFlags.key_compromise,                # terminal vole, cle exposee
+    "cessation_of_operation": x509.ReasonFlags.cessation_of_operation,  # terminal retire du parc
+    "superseded": x509.ReasonFlags.superseded,                        # remplace par un nouveau certificat
+}
+STOLEN_PREFIX = "volé-"     # copie d'un certificat revoque, gardee pour le laboratoire d'attaques
+
+
+class RevocationList:
+    """Liste de revocation (CRL X.509) tenue par l'autorite SecuMon-IA.
+
+    La quarantaine coupe un terminal tout de suite mais ne vit que dans la passerelle. La
+    revocation, elle, est signee par l'autorite : tout serveur qui charge la liste refuse le
+    certificat des la poignee de main TLS, sans rien connaitre du terminal."""
+
+    def __init__(self, pki_dir: str | Path):
+        self.pki = Path(pki_dir)
+        self._ca_key = serialization.load_pem_private_key(
+            (self.pki / "ca" / "ca.key").read_bytes(), password=None)
+        self._ca_cert = x509.load_pem_x509_certificate((self.pki / "ca" / "ca.crt").read_bytes())
+        self.path = self.pki / "ca" / "ca.crl"
+        self.number = 0
+        self.updated: datetime | None = None
+        self.revoked: dict[int, dict] = {}       # numero de serie -> entree
+        self.publish()
+
+    def certificate(self, terminal_id: str) -> x509.Certificate:
+        return x509.load_pem_x509_certificate(
+            (self.pki / "terminals" / f"{terminal_id}.crt").read_bytes())
+
+    def describe(self, terminal_id: str) -> dict:
+        cert = self.certificate(terminal_id)
+        entry = self.revoked.get(cert.serial_number)
+        return {"serial": f"{cert.serial_number:X}"[-16:],
+                "not_after": cert.not_valid_after_utc.date().isoformat(),
+                "revoked": entry is not None, "revocation": entry}
+
+    def is_revoked(self, terminal_id: str) -> bool:
+        return self.certificate(terminal_id).serial_number in self.revoked
+
+    def publish(self) -> Path:
+        """Signe et ecrit une nouvelle liste (numero croissant) avec tous les numeros revoques."""
+        self.number += 1
+        now = datetime.now(timezone.utc)
+        builder = (x509.CertificateRevocationListBuilder().issuer_name(self._ca_cert.subject)
+                   .last_update(now - timedelta(minutes=1)).next_update(now + timedelta(days=7))
+                   .add_extension(x509.CRLNumber(self.number), critical=False)
+                   .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(
+                       self._ca_key.public_key()), critical=False))
+        for serial, entry in self.revoked.items():
+            builder = builder.add_revoked_certificate(
+                x509.RevokedCertificateBuilder().serial_number(serial)
+                .revocation_date(datetime.fromisoformat(entry["since"]))
+                .add_extension(x509.CRLReason(REVOCATION_REASONS[entry["reason"]]), critical=False)
+                .build())
+        crl = builder.sign(self._ca_key, hashes.SHA256())
+        self.path.write_bytes(crl.public_bytes(serialization.Encoding.PEM))
+        self.updated = now
+        return self.path
+
+    def revoke(self, terminal_id: str, reason: str = "key_compromise", by: str = "soc") -> dict:
+        if reason not in REVOCATION_REASONS:
+            raise ValueError(f"motif de revocation inconnu : {reason}")
+        cert = self.certificate(terminal_id)
+        if cert.serial_number in self.revoked:
+            return self.revoked[cert.serial_number]
+        entry = {"terminal": terminal_id, "serial": f"{cert.serial_number:X}"[-16:],
+                 "reason": reason, "by": by,
+                 "since": datetime.now(timezone.utc).replace(microsecond=0).isoformat()}
+        self.revoked[cert.serial_number] = entry
+        self.publish()
+        return entry
+
+    def keep_stolen_copy(self, terminal_id: str) -> str:
+        """Garde le certificat et la cle actuels (ce que possede le voleur du terminal)."""
+        target = self.pki / "revoked"
+        target.mkdir(parents=True, exist_ok=True)
+        for suffix in (".crt", ".key"):
+            shutil.copyfile(self.pki / "terminals" / f"{terminal_id}{suffix}",
+                            target / f"{terminal_id}{suffix}")
+        return STOLEN_PREFIX + terminal_id
+
+    def reissue(self, terminal_id: str, by: str = "soc") -> dict:
+        """Nouveau certificat (nouvelle paire de cles, nouveau numero de serie) pour le terminal.
+        L'ancien est revoque s'il ne l'etait pas deja : un seul certificat valide par terminal."""
+        if not self.is_revoked(terminal_id):
+            self.revoke(terminal_id, "superseded", by)
+        key, cert = _leaf(_name(terminal_id, ou="Terminals"), self._ca_key, self._ca_cert,
+                          ExtendedKeyUsageOID.CLIENT_AUTH)
+        _write(self.pki / "terminals" / terminal_id, key, cert)
+        return self.describe(terminal_id)

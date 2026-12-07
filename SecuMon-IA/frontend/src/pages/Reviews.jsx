@@ -4,14 +4,14 @@ import { usePoll } from "../App.jsx";
 import { Scores } from "../components/Trace.jsx";
 
 const SIGNALS = {
-  amt_ratio_avg_90d: "Amount / 90-day average", n_tx_1h: "Payments, last hour",
-  n_tx_24h: "Payments, last 24 h", n_err_24h: "Failed attempts, 24 h",
-  secs_since_prev: "Seconds since previous", dist_home_km: "Distance from home (km)",
-  dist_prev_km: "Distance from previous (km)", speed_kmh: "Speed since previous (km/h)",
-  country_new: "New country", merchant_new: "New merchant", mcc_new: "New merchant category",
+  amt_ratio_avg_90d: "Montant / moyenne sur 90 jours", n_tx_1h: "Paiements, dernière heure",
+  n_tx_24h: "Paiements, dernières 24 h", n_err_24h: "Tentatives échouées, 24 h",
+  secs_since_prev: "Secondes depuis le précédent", dist_home_km: "Distance du domicile (km)",
+  dist_prev_km: "Distance depuis le précédent (km)", speed_kmh: "Vitesse depuis le précédent (km/h)",
+  country_new: "Nouveau pays", merchant_new: "Nouveau commerçant", mcc_new: "Nouvelle catégorie de commerce",
 };
-const show = (v) => (v === null || v === undefined ? "n/a" : v === true ? "yes" : v === false ? "no" : fmt(v));
-const STATUS = { pending: ["amber", "Open"], cleared: ["green", "Legitimate"], confirmed_fraud: ["red", "Fraud"] };
+const show = (v) => (v === null || v === undefined ? "n/d" : v === true ? "oui" : v === false ? "non" : fmt(v));
+const STATUS = { pending: ["amber", "Ouvert"], cleared: ["green", "Légitime"], confirmed_fraud: ["red", "Fraude"] };
 
 export default function Reviews({ api, refresh, notify }) {
   const [cases, setCases] = useState(null);
@@ -35,17 +35,17 @@ export default function Reviews({ api, refresh, notify }) {
   return (
     <>
       <div className="page-head">
-        <div><h1>Case review</h1><p>Payments approved with a REVIEW decision. The customer is asked to confirm in the app at the same time.</p></div>
+        <div><h1>Revue des dossiers</h1><p>Paiements acceptés avec une décision REVUE. Le client est invité au même moment à confirmer dans l'application.</p></div>
       </div>
-      {!cases ? <div className="row muted"><span className="spinner" />Loading</div>
-        : cases.length === 0 ? <div className="panel"><div className="empty">No cases</div></div> : (
+      {!cases ? <div className="row muted"><span className="spinner" />Chargement</div>
+        : cases.length === 0 ? <div className="panel"><div className="empty">Aucun dossier</div></div> : (
           <div className="split">
             <div className="panel">
               {cases.map((c) => (
                 <button key={c.id} className="list-row" aria-pressed={current?.id === c.id} onClick={() => setSelected(c.id)}>
                   <span className="grow">
-                    <span className="title" style={{ display: "block", fontSize: 14 }}>{c.merchant || "Unknown merchant"}</span>
-                    <span className="sub"><span className="mono">{c.id}</span> · {c.user} · {when(c.ts)}</span>
+                    <span className="title" style={{ display: "block", fontSize: 14 }}>{c.merchant || "Commerçant inconnu"}</span>
+                    <span className="sub"><span className="mono">{c.id}</span>, {c.user}, {when(c.ts)}</span>
                   </span>
                   <span className="right"><span className="amount" style={{ display: "block" }}>{fmt(c.amount)}</span>
                     <span className={`tag ${STATUS[c.status][0]}`}>{STATUS[c.status][1]}</span></span>
@@ -56,36 +56,36 @@ export default function Reviews({ api, refresh, notify }) {
               <div className="detail">
                 <section className="panel">
                   <div className="panel-head">
-                    <h2><span className="mono">{current.id}</span> · {fmt(current.amount)} MAD</h2>
+                    <h2><span className="mono">{current.id}</span>, {fmt(current.amount)} MAD</h2>
                     {current.status === "pending" ? (
                       <div className="row">
-                        <button className="btn sm" onClick={() => close(current.id, "cleared")}>Legitimate</button>
-                        <button className="btn sm danger" onClick={() => close(current.id, "confirmed_fraud")}>Fraud</button>
+                        <button className="btn sm" onClick={() => close(current.id, "cleared")}>Légitime</button>
+                        <button className="btn sm danger" onClick={() => close(current.id, "confirmed_fraud")}>Fraude</button>
                       </div>
                     ) : <span className={`tag ${STATUS[current.status][0]}`}>{STATUS[current.status][1]}</span>}
                   </div>
                   <div className="panel-body stack">
                     <dl className="kv">
-                      <dt>Merchant</dt><dd>{current.merchant || "Unknown"}{current.country ? `, ${current.country}` : " (online)"}</dd>
-                      <dt>Customer / card</dt><dd className="mono">{current.user} / {current.card}</dd>
+                      <dt>Commerçant</dt><dd>{current.merchant || "Inconnu"}{current.country ? `, ${current.country}` : " (en ligne)"}</dd>
+                      <dt>Client / carte</dt><dd className="mono">{current.user} / {current.card}</dd>
                       <dt>Terminal</dt><dd className="mono">{current.terminal}</dd>
-                      <dt>Issuer response</dt><dd className="mono">{current.response_code}</dd>
-                      <dt>Raised by</dt><dd>Engine {current.triggered_by || "B"}</dd>
-                      {current.status !== "pending" && <><dt>Closed by</dt><dd>{current.closed_by}
-                        {current.customer_answer && ` (customer: ${current.customer_answer === "mine" ? "it was me" : "not me"})`}</dd></>}
+                      <dt>Réponse de la banque émettrice</dt><dd className="mono">{current.response_code}</dd>
+                      <dt>Déclenché par</dt><dd>Moteur {current.triggered_by || "B"}</dd>
+                      {current.status !== "pending" && <><dt>Clôturé par</dt><dd>{current.closed_by}
+                        {current.customer_answer && ` (client : ${current.customer_answer === "mine" ? "c'était moi" : "ce n'était pas moi"})`}</dd></>}
                     </dl>
                     <Scores result={current} policy={policy} />
-                    <span className="hint">Marks on the bars: review threshold (amber), decline threshold (red).</span>
+                    <span className="hint">Repères sur les barres : seuil de revue (orange), seuil de refus (rouge).</span>
                   </div>
                 </section>
                 {current.reasons.length > 0 && (
                   <section className="panel">
-                    <div className="panel-head"><h2>Top contributing factors</h2></div>
+                    <div className="panel-head"><h2>Principaux facteurs</h2></div>
                     <div className="panel-body"><ul style={{ margin: 0, paddingLeft: 18 }}>{current.reasons.map((r) => <li key={r}>{r}</li>)}</ul></div>
                   </section>
                 )}
                 <section className="panel">
-                  <div className="panel-head"><h2>Signals</h2></div>
+                  <div className="panel-head"><h2>Signaux</h2></div>
                   <div className="table-wrap"><table className="table"><tbody>
                     {Object.entries(current.signals).map(([k, v]) => (
                       <tr key={k}><td>{SIGNALS[k] || k}</td><td className="mono right">{show(v)}</td></tr>

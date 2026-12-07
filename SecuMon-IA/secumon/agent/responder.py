@@ -21,14 +21,14 @@ from secumon.soc.center import SocCenter
 AGENT = "response-agent"
 QUARANTINE_RULES = {"MAC_BRUTE_FORCE", "TERMINAL_IMPERSONATION", "FLOOD_REPEAT", "TLS_SCAN"}
 PLAYBOOKS = [
-    {"when": "Critical alert on a terminal (key guessing, impersonation, repeated floods)",
-     "then": "Quarantine the terminal: its certificate is refused until an analyst releases it"},
-    {"when": "Behaviour model flags a terminal as far from normal",
-     "then": "Quarantine the terminal"},
-    {"when": "Fraud AI refuses several payments on the same card within minutes",
-     "then": "Freeze the card and notify the customer"},
-    {"when": "Three wrong PINs on a card",
-     "then": "Notify the customer (the issuer has already locked the PIN)"},
+    {"when": "Alerte critique sur un terminal (recherche de clé, usurpation d'identité, floods répétés)",
+     "then": "Mettre le terminal en quarantaine : son certificat est refusé jusqu'à ce qu'un analyste le libère"},
+    {"when": "Le modèle comportemental signale un terminal très éloigné de la normale",
+     "then": "Mettre le terminal en quarantaine"},
+    {"when": "L'IA antifraude refuse plusieurs paiements sur la même carte en quelques minutes",
+     "then": "Bloquer la carte et prévenir le client"},
+    {"when": "Trois codes PIN erronés sur une carte",
+     "then": "Prévenir le client (la banque émettrice a déjà verrouillé le code PIN)"},
 ]
 
 
@@ -54,12 +54,12 @@ class ResponseAgent:
                 self.soc.record_action("QUARANTINE_TERMINAL", alert.source, alert.title, AGENT,
                                        True, alert.id)
         elif alert.rule == "CARD_UNDER_ATTACK" and self.freeze_card:
-            if self.freeze_card(alert.source, "Several payments refused by the fraud AI"):
+            if self.freeze_card(alert.source, "Plusieurs paiements refusés par l'IA antifraude"):
                 self.soc.record_action("FREEZE_CARD", alert.source, alert.title, AGENT, True,
                                        alert.id)
         elif alert.rule == "PIN_GUESSING" and self.notify_card_owner:
             self.notify_card_owner(
-                alert.source, "Wrong PIN entered 3 times",
-                "Your card PIN is locked. If this was not you, freeze your card.")
+                alert.source, "Code PIN erroné saisi 3 fois",
+                "Le code PIN de votre carte est verrouillé. Si ce n'était pas vous, bloquez votre carte.")
             self.soc.record_action("NOTIFY_CUSTOMER", alert.source, alert.title, AGENT, True,
                                    alert.id)

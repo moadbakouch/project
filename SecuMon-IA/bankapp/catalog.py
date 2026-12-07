@@ -22,19 +22,19 @@ class TerminalSpec:
 
 
 TERMINALS = [
-    TerminalSpec("TPE-0001", "pos", "Marché Central - checkout 1", "Casablanca"),
-    TerminalSpec("TPE-0002", "pos", "Café des Oudayas - counter", "Rabat"),
-    TerminalSpec("TPE-0003", "pos", "Station Atlas - pump 4", "Casablanca"),
-    TerminalSpec("TPE-0004", "pos", "ElectroMaroc - desk", "Casablanca"),
+    TerminalSpec("TPE-0001", "pos", "Marché Central - caisse 1", "Casablanca"),
+    TerminalSpec("TPE-0002", "pos", "Café des Oudayas - comptoir", "Rabat"),
+    TerminalSpec("TPE-0003", "pos", "Station Atlas - pompe 4", "Casablanca"),
+    TerminalSpec("TPE-0004", "pos", "ElectroMaroc - accueil", "Casablanca"),
     TerminalSpec("TPE-0005", "pos", "Pharmacie Al Amal", "Rabat"),
-    TerminalSpec("GAB-0001", "atm", "SecuBank ATM - Maarif", "Casablanca"),
-    TerminalSpec("WEB-0001", "ecom", "E-commerce payment gateway", None),
+    TerminalSpec("GAB-0001", "atm", "GAB SecuBank - Maarif", "Casablanca"),
+    TerminalSpec("WEB-0001", "ecom", "Passerelle de paiement e-commerce", None),
     TerminalSpec("TPE-0101", "pos", "Galerie Lumière - Paris", "Paris"),
-    TerminalSpec("TPE-0102", "pos", "Zoloto Jewellery - Moscow", "Moscow"),
-    TerminalSpec("GAB-0103", "atm", "Cash point - Lagos", "Lagos"),
+    TerminalSpec("TPE-0102", "pos", "Zoloto Jewellery - Moscou", "Moscou"),
+    TerminalSpec("GAB-0103", "atm", "Distributeur - Lagos", "Lagos"),
     TerminalSpec("TPE-0104", "pos", "Riad Souvenirs - Marrakech", "Marrakech"),
     # Certificat valide mais ceremonie de cles jamais faite (scenario "terminal non provisionne")
-    TerminalSpec("GAB-0002", "atm", "New ATM (not provisioned yet)", "Casablanca", False),
+    TerminalSpec("GAB-0002", "atm", "Nouveau GAB (pas encore provisionné)", "Casablanca", False),
 ]
 TERMINAL_BY_ID = {t.id: t for t in TERMINALS}
 
@@ -53,7 +53,7 @@ MERCHANTS: list[tuple[Merchant, str]] = [
     (_shop("SB-FUEL-CASA", "Station Atlas", 5541, "Casablanca"), "TPE-0003"),
     (_shop("SB-ELEC-CASA", "ElectroMaroc", 5732, "Casablanca"), "TPE-0004"),
     (_shop("SB-PHARMA-RBT", "Pharmacie Al Amal", 5912, "Rabat"), "TPE-0005"),
-    (_shop("SB-ATM-CASA", "SecuBank ATM Maarif", 6011, "Casablanca"), "GAB-0001"),
+    (_shop("SB-ATM-CASA", "GAB SecuBank Maarif", 6011, "Casablanca"), "GAB-0001"),
     (_shop("SB-WEB-SOUK", "Souk Online", 5999, None), "WEB-0001"),
     (_shop("SB-WEB-STREAM", "StreamBox", 4899, None), "WEB-0001"),
     (_shop("SB-WEB-TELCO", "Recharge Mobile", 4814, None), "WEB-0001"),
@@ -61,8 +61,8 @@ MERCHANTS: list[tuple[Merchant, str]] = [
     (_shop("SB-WEB-CRYPTO", "CryptoQuick", 6051, None), "WEB-0001"),
     (_shop("SB-WEB-TECH", "MegaTech Store", 5732, None), "WEB-0001"),
     (_shop("SB-PARIS-MODE", "Galerie Lumière", 5651, "Paris"), "TPE-0101"),
-    (_shop("SB-MOSCOW-GOLD", "Zoloto Jewellery", 5944, "Moscow"), "TPE-0102"),
-    (_shop("SB-LAGOS-ATM", "Cash point Lagos", 6011, "Lagos"), "GAB-0103"),
+    (_shop("SB-MOSCOW-GOLD", "Zoloto Jewellery", 5944, "Moscou"), "TPE-0102"),
+    (_shop("SB-LAGOS-ATM", "Distributeur Lagos", 6011, "Lagos"), "GAB-0103"),
     (_shop("SB-MRK-RIAD", "Riad Souvenirs", 5993, "Marrakech"), "TPE-0104"),
 ]
 MERCHANT_TERMINAL = {m.id: t for m, t in MERCHANTS}
@@ -85,6 +85,7 @@ class Persona:
     savings: float | None = None
     spend: float = 1.0
     rate: float = 1.4
+    soc_role: str | None = None     # analyst | lead | auditor (comptes de la console)
 
 
 PERSONAS = [
@@ -95,6 +96,8 @@ PERSONAS = [
     Persona("youssef", "Youssef Alaoui", "customer", "demo1234", city="Rabat",
             pan_prefix="555555107350912", pin="7350", brand="mastercard", card_type="credit",
             income=264_000, birth_year=1987, balance=41_120.40, spend=1.4, rate=1.3),
-    Persona("analyst", "Salma Idrissi", "analyst", "soc-demo"),
+    Persona("analyst", "Salma Idrissi", "analyst", "soc-demo", soc_role="analyst"),
+    Persona("lead", "Karim Tazi", "analyst", "soc-lead", soc_role="lead"),
+    Persona("auditor", "Nadia Berrada", "analyst", "soc-audit", soc_role="auditor"),
 ]
 PERSONA_BY_USERNAME = {p.username: p for p in PERSONAS}

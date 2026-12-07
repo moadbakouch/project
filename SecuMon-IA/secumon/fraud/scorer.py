@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from secumon.fraud import synthetic
+from secumon.common.fr import money, num, plural
 from secumon.ml import decision
 from secumon.ml.features import gold
 from secumon.ml.models import anomaly, dataset
@@ -35,47 +36,58 @@ LGB_PARAMS = {            # parametres du notebook 07 ; min_child_samples reduit
     "seed": 42, "verbosity": -1, "deterministic": True, "force_row_wise": True,
 }
 
-# feature -> phrase lisible affichee dans l'interface (en anglais). Une phrase decrit un FAIT
+# feature -> phrase lisible affichee dans l'interface. Une phrase decrit un FAIT
 # mesure ; None = la valeur n'a rien de parlant, on ne l'affiche pas.
+CHANNEL_NAMES = {"chip": "puce", "swipe": "piste magnétique", "online": "en ligne"}
+
+
 def _speed(v):
     if v > 900:
-        return f"Impossible travel: {v:,.0f} km/h since the last in-store purchase"
-    return f"Moved at {v:,.0f} km/h since the last in-store purchase" if v > 80 else None
+        return f"Déplacement impossible : {num(v)} km/h depuis le dernier achat en magasin"
+    return f"Déplacement à {num(v)} km/h depuis le dernier achat en magasin" if v > 80 else None
 
 
 def _ratio(v):
     if v >= 1.5:
-        return f"Amount is {v:.1f}x this card's 90-day average"
-    return f"Tiny amount for this card ({v:.0%} of its 90-day average)" if v <= 0.25 else None
+        return f"Montant égal à {num(v, 1)} fois la moyenne de cette carte sur 90 jours"
+    return f"Montant très faible pour cette carte ({num(v * 100)} % de sa moyenne sur 90 jours)" if v <= 0.25 else None
 
 
 def _since(v):
+    if v < 1:
+        return "Moins d'une seconde après la transaction précédente"
     if v < 120:
-        return f"Only {v:.0f} s after the previous transaction"
-    return f"{v / 60:.0f} min after the previous transaction" if v < 3600 else None
+        return f"Seulement {v:.0f} s après la transaction précédente"
+    return f"{v / 60:.0f} min après la transaction précédente" if v < 3600 else None
+
+
+def _shop_type(v):
+    label = synthetic.MCCS.get(int(v), ("",))[0] if str(v).isdigit() else ""
+    return f"Type de commerce : {label} (MCC {v})" if label else f"Type de commerce : MCC {v}"
 
 
 REASONS = {
     "speed_kmh": _speed,
-    "dist_prev_km": lambda v: f"{v:,.0f} km away from the previous in-store purchase" if v > 50 else None,
-    "dist_home_km": lambda v: f"{v:,.0f} km away from home" if v > 50 else None,
-    "country_new": lambda v: "First purchase ever in this country",
-    "merchant_new": lambda v: "Merchant never seen for this customer",
-    "mcc_new": lambda v: "Type of shop never used by this customer",
+    "dist_prev_km": lambda v: f"À {num(v)} km du dernier achat en magasin" if v > 50 else None,
+    "dist_home_km": lambda v: f"À {num(v)} km du domicile" if v > 50 else None,
+    "country_new": lambda v: "Tout premier achat dans ce pays",
+    "merchant_new": lambda v: "Commerçant jamais vu pour ce client",
+    "mcc_new": lambda v: "Type de commerce jamais utilisé par ce client",
     "amt_ratio_avg_90d": _ratio,
-    "amt_zscore_90d": lambda v: f"Amount very unusual for this card (z-score {v:.1f})" if abs(v) >= 2 else None,
-    "amount": lambda v: f"Transaction amount: {v:,.2f}",
-    "n_tx_1h": lambda v: f"{v:.0f} other transactions in the last hour" if v >= 2 else None,
-    "n_tx_24h": lambda v: f"{v:.0f} other transactions in the last 24 h" if v >= 4 else None,
-    "n_tx_7d": lambda v: f"{v:.0f} transactions in the last 7 days" if v >= 20 else None,
-    "amt_sum_1h": lambda v: f"{v:,.0f} already attempted in the last hour" if v > 0 else None,
-    "amt_sum_24h": lambda v: f"{v:,.0f} already attempted in the last 24 h" if v > 0 else None,
-    "n_err_24h": lambda v: f"{v:.0f} failed attempts (PIN, funds...) in the last 24 h" if v >= 1 else None,
+    "amt_zscore_90d": lambda v: f"Montant très inhabituel pour cette carte (z-score {num(v, 1)})" if abs(v) >= 2 else None,
+    "amount": lambda v: f"Montant de la transaction : {money(v)}",
+    "n_tx_1h": lambda v: f"{v:.0f} autres transactions dans la dernière heure" if v >= 2 else None,
+    "n_tx_24h": lambda v: f"{v:.0f} autres transactions dans les dernières 24 h" if v >= 4 else None,
+    "n_tx_7d": lambda v: f"{v:.0f} transactions dans les 7 derniers jours" if v >= 20 else None,
+    "amt_sum_1h": lambda v: f"{num(v)} déjà tentés dans la dernière heure" if v > 0 else None,
+    "amt_sum_24h": lambda v: f"{num(v)} déjà tentés dans les dernières 24 h" if v > 0 else None,
+    "n_err_24h": lambda v: (f"{plural(v, 'tentative échouée', 'tentatives échouées')} (code PIN, solde...) "
+                           "dans les dernières 24 h") if v >= 1 else None,
     "secs_since_prev": _since,
     "hours_since_prev_phys": lambda v: None,
-    "hour": lambda v: f"Time of day: {v:.0f} h",
-    "channel": lambda v: f"Payment channel: {v}",
-    "mcc": lambda v: f"Shop category code (MCC {v})",
+    "hour": lambda v: f"Heure de la journée : {v:.0f} h",
+    "channel": lambda v: f"Canal de paiement : {CHANNEL_NAMES.get(v, v)}",
+    "mcc": lambda v: _shop_type(v),
 }
 
 
@@ -143,7 +155,7 @@ class FraudScorer:
                 if text and text not in out and len(out) < 5:
                     out.append(text)
             if not out:
-                out.append("Unusual mix of novelty and geography (anomaly engine A)")
+                out.append("Combinaison inhabituelle de nouveauté et de géographie (moteur d'anomalies A)")
         return out
 
     @staticmethod
@@ -203,20 +215,40 @@ class FraudScorer:
         t0 = time.perf_counter()
         rows = synthetic.simulate_population(n_customers, days, seed)
         df = synthetic.training_frame(rows)
+        return cls.train_on_frame(df, seed, t0=t0)
+
+    @classmethod
+    def train_on_frame(cls, df: pd.DataFrame, seed: int = 42, *, extra: pd.DataFrame | None = None,
+                       extra_weight: float = 1.0, model_a=None, t0: float | None = None):
+        """Entraine sur une table gold deja construite. `extra` = paiements reels etiquetes par
+        l'analyste ou le client (boucle de retour) : ajoutes au train avec le poids
+        `extra_weight`. `model_a` fourni = moteur A conserve (il n'utilise pas les etiquettes).
+        Sans `extra` ni `model_a`, le resultat est exactement celui de train_demo."""
+        import lightgbm as lgb
+        from sklearn.metrics import average_precision_score, precision_recall_curve
+
+        t0 = time.perf_counter() if t0 is None else t0
         train, val, test = (df[df["split"] == s] for s in ("train", "validation", "test_a"))
         categories = dataset.make_categories(train)
 
         params = {**LGB_PARAMS, "seed": seed}
-        train_set = lgb.Dataset(dataset.features_frame(train, categories), label=train["is_fraud"])
+        if extra is not None and len(extra):
+            fit = pd.concat([train, extra], ignore_index=True)
+            weights = np.r_[np.ones(len(train)), np.full(len(extra), float(extra_weight))]
+            train_set = lgb.Dataset(dataset.features_frame(fit, categories),
+                                    label=fit["is_fraud"].astype(bool), weight=weights)
+        else:
+            train_set = lgb.Dataset(dataset.features_frame(train, categories), label=train["is_fraud"])
         val_set = lgb.Dataset(dataset.features_frame(val, categories), label=val["is_fraud"],
                               reference=train_set)
         model_b = lgb.train(params, train_set, num_boost_round=600, valid_sets=[val_set],
                             valid_names=["validation"],
                             callbacks=[lgb.early_stopping(60, verbose=False)])
         # Moteur A : echantillon pur du train, etiquette jamais lue (comme le notebook 08).
-        model_a = anomaly.fit_isolation_forest(
-            anomaly.anomaly_matrix(train), max_samples=min(anomaly.DEFAULT_MAX_SAMPLES, len(train)),
-            seed=seed, n_jobs=1)
+        if model_a is None:
+            model_a = anomaly.fit_isolation_forest(
+                anomaly.anomaly_matrix(train), max_samples=min(anomaly.DEFAULT_MAX_SAMPLES, len(train)),
+                seed=seed, n_jobs=1)
 
         def scores(part):
             return (model_b.predict(dataset.features_frame(part, categories)),
@@ -267,6 +299,9 @@ class FraudScorer:
             },
             "train_seconds": round(time.perf_counter() - t0, 1),
         }
+        if extra is not None and len(extra):
+            meta["feedback"] = {"labels": int(len(extra)), "frauds": int(extra["is_fraud"].sum()),
+                                "weight": float(extra_weight)}
         log.info("Modeles de demonstration entraines en %.1f s (PR-AUC test B = %.3f)",
                  meta["train_seconds"], meta["test"]["pr_auc_b"])
         return cls(model_b, categories, model_a, policy, meta), model_b, model_a

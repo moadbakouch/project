@@ -9,6 +9,7 @@ tests/test_fraud_features.py verifie l'egalite avec le SQL sur un meme jeu de tr
 
 from __future__ import annotations
 
+import copy
 import math
 from collections import deque
 from dataclasses import dataclass
@@ -89,6 +90,14 @@ class OnlineFeatureStore:
     def __init__(self):
         self._cards: dict[str, _CardHistory] = {}
         self._users: dict[str, _UserHistory] = {}
+
+    # --- photo / restauration (laboratoire d'attaques) ----------------------------------
+    def snapshot(self) -> tuple:
+        """Copie de l'etat : permet de rejouer un scenario sans polluer la velocite reelle."""
+        return copy.deepcopy((self._cards, self._users))
+
+    def restore(self, snap: tuple) -> None:
+        self._cards, self._users = copy.deepcopy(snap)
 
     # --- lecture : uniquement le passe ---------------------------------------------------
     def compute(self, tx: Tx, profile: Profile) -> dict:

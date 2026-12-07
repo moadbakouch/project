@@ -1,9 +1,10 @@
 {
-  "name": "SecuBank (SecuMon-IA demo)",
+  "name": "SecuBank (démo SecuMon-IA)",
   "short_name": "SecuBank",
+  "lang": "fr",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f5f7",
-  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "theme_color": "#2f35c4",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

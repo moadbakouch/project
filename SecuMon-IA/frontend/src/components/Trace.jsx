@@ -1,10 +1,10 @@
 import Icon from "./Icon.jsx";
 
 const GROUPS = [
-  ["Connection", ["tls", "quarantine", "keys", "rate"]],
+  ["Connexion", ["tls", "quarantine", "keys", "rate"]],
   ["Message", ["syntax", "mac", "identity", "replay"]],
-  ["Card data", ["card", "pin"]],
-  ["Authorization", ["ai", "issuer", "response"]],
+  ["Données de la carte", ["card", "pin"]],
+  ["Autorisation", ["ai", "issuer", "response"]],
 ];
 const MARK = { passed: "check", failed: "x", warning: "alert", skipped: "minus", info: "minus" };
 
@@ -17,10 +17,10 @@ export function Pipeline({ trace, open = true }) {
   return (
     <details className="fold" open={open}>
       <summary>
-        <span>Gateway checks</span>
+        <span>Contrôles de la passerelle</span>
         <span className="caret num">
-          {failed ? `stopped at check ${trace.steps.indexOf(failed) + 1} of ${trace.steps.length}` : `${passed} of ${trace.steps.length} passed`}
-          {" · "}{trace.elapsed_ms} ms
+          {failed ? `arrêté au contrôle ${trace.steps.indexOf(failed) + 1} sur ${trace.steps.length}` : `${passed} sur ${trace.steps.length} réussis`}
+          {", "}{trace.elapsed_ms} ms
         </span>
       </summary>
       {GROUPS.map(([label, keys]) => (
@@ -50,14 +50,14 @@ export function Message({ trace }) {
   const r = trace.request;
   return (
     <details className="fold">
-      <summary><span>ISO 8583 message</span><span className="caret num">{r.bytes} bytes</span></summary>
+      <summary><span>Message ISO 8583</span><span className="caret num">{r.bytes} octets</span></summary>
       <div style={{ padding: 16 }}>
         <dl className="kv data">
           {r.fields.map((f) => <Field key={f.id} f={f} />)}
         </dl>
         <pre className="raw" tabIndex={0}>{r.raw}</pre>
         <p className="hint" style={{ marginTop: 8 }}>
-          Card number masked. DE52 is the PIN block encrypted in the terminal. DE64 is the message authentication code.
+          Numéro de carte masqué. DE52 est le PIN block chiffré dans le terminal. DE64 est le code d'authentification du message (MAC).
         </p>
       </div>
     </details>
@@ -71,8 +71,8 @@ function Field({ f }) {
 export function Scores({ result, policy }) {
   if (result?.score_b == null) return null;
   const rows = [
-    ["Engine B", result.score_b, policy && [["review", policy.review_b], ["decline", policy.decline_b]]],
-    ["Engine A", result.score_a, policy && [["review", policy.review_a]]],
+    ["Moteur B", result.score_b, policy && [["review", policy.review_b], ["decline", policy.decline_b]]],
+    ["Moteur A", result.score_a, policy && [["review", policy.review_a]]],
   ];
   return (
     <div className="stack" style={{ gap: 6 }}>
@@ -83,7 +83,7 @@ export function Scores({ result, policy }) {
             <i style={{ width: `${Math.min(100, value * 100)}%` }} />
             {(marks || []).map(([kind, at]) => (
               <u key={kind} className={kind} style={{ left: `${Math.min(100, at * 100)}%` }}
-                 title={`${kind} threshold ${at.toFixed(3)}`} />
+                 title={`seuil de ${kind === "decline" ? "refus" : "revue"} ${at.toFixed(3)}`} />
             ))}
           </span>
           <span className="mono num right">{value.toFixed(3)}</span>

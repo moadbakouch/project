@@ -89,7 +89,7 @@ PROFILE = Profile(1990, 33.57, -7.59, 120000, 0, 700, 20000, "debit", "visa", Tr
 
 def _tx(ts, amount=100.0, **kw):
     base = dict(ts=ts, user_id="u", card_id="c", amount=amount, channel="chip", mcc=5411,
-                merchant_id="m1", merchant_country="Morocco", merchant_lat=33.57,
+                merchant_id="m1", merchant_country="Maroc", merchant_lat=33.57,
                 merchant_lon=-7.59)
     return Tx(**{**base, **kw})
 
@@ -98,7 +98,7 @@ def test_vitesse_impossible_et_nouveaute():
     store = OnlineFeatureStore()
     store.record(_tx(datetime(2026, 5, 1, 10, 0)))
     f = store.compute(_tx(datetime(2026, 5, 1, 10, 30), merchant_id="m2",
-                          merchant_country="Russia", merchant_lat=55.75, merchant_lon=37.62),
+                          merchant_country="Russie", merchant_lat=55.75, merchant_lon=37.62),
                       PROFILE)
     assert f["country_new"] is True and f["merchant_new"] is True and f["mcc_new"] is False
     assert f["dist_prev_km"] == pytest.approx(haversine_km(33.57, -7.59, 55.75, 37.62))

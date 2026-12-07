@@ -10,9 +10,11 @@ Chaque action de l'analyste est elle-meme ecrite dans le journal inviolable.
 
 from __future__ import annotations
 
+import time
 from collections import Counter, deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from typing import Callable
 
 from secumon.gateway.blocklist import TerminalBlocklist
 from secumon.gateway.events import EventLog
@@ -54,9 +56,15 @@ class ReviewCase:
 
 
 class SocCenter:
-    def __init__(self, blocklist: TerminalBlocklist, events: EventLog | None = None):
+    def __init__(self, blocklist: TerminalBlocklist, events: EventLog | None = None,
+                 clock: Callable[[], float] = time.time):
         self.blocklist = blocklist
         self.events = events
+        self.clock = clock
+        self.alert_times: dict[str, float] = {}          # alerte -> instant de creation
+        self.ack_times: dict[str, tuple[float, str]] = {}   # alerte -> (instant, auteur)
+        self._review_listeners = []
+        self._action_listeners = []
         self.feed: deque[dict] = deque(maxlen=FEED_SIZE)
         self.alerts: dict[str, Alert] = {}
         self.reviews: dict[str, ReviewCase] = {}
@@ -84,7 +92,9 @@ class SocCenter:
             self.counters["declined"] += 1
         if decision == "DECLINE":
             self.counters["fraud_declined"] += 1
-        if decision != "REVIEW":
+        # Une revue ne concerne qu'un paiement ACCEPTE : un paiement refuse par la banque
+        # (carte bloquee, code PIN...) n'a rien a confirmer.
+        if decision != "REVIEW" or event.get("response_code") != "00":
             return None
         self.counters["fraud_review"] += 1
         self._review_n += 1
@@ -97,7 +107,17 @@ class SocCenter:
             triggered_by=event.get("triggered_by"), reasons=list(event.get("reasons") or []),
             signals=dict(event.get("signals") or {}), statement_id=event.get("statement_id"))
         self.reviews[case.id] = case
+        for listener in self._review_listeners:
+            listener(case)
         return case
+
+    def subscribe_reviews(self, listener) -> None:
+        """listener(dossier) : appele a l'ouverture d'un dossier de revue."""
+        self._review_listeners.append(listener)
+
+    def subscribe_actions(self, listener) -> None:
+        """listener(action) : appele pour chaque action tracee (analyste ou agent)."""
+        self._action_listeners.append(listener)
 
     def events_since(self, seq: int = 0, limit: int = 200) -> list[dict]:
         return [e for e in self.feed if (e.get("seq") or 0) > seq][-limit:]
@@ -107,6 +127,7 @@ class SocCenter:
         self.alerts[alert.id] = alert
         if fresh:
             self.counters["alerts"] += 1
+            self.alert_times[alert.id] = self.clock()
         for listener in self._listeners:
             listener(alert, fresh)
 
@@ -117,8 +138,20 @@ class SocCenter:
         alert = self.alerts.get(alert_id)
         if alert and alert.status == "open":
             alert.status = "acknowledged"
-            self.record_action("ACK_ALERT", alert_id, f"acknowledged by {by}", by, False)
+            self.ack_times[alert_id] = (self.clock(), by)
+            self.record_action("ACK_ALERT", alert_id, f"acquittée par {by}", by, False)
         return alert
+
+    def acknowledge_all(self, by: str) -> int:
+        """Acquitte toutes les alertes ouvertes (une seule action tracee). Renvoie leur nombre."""
+        now, done = self.clock(), 0
+        for alert in self.alerts.values():
+            if alert.status == "open":
+                alert.status = "acknowledged"
+                self.ack_times[alert.id] = (now, by)
+                done += 1
+        self.record_action("ACK_ALERT", "all", "toutes les alertes ouvertes acquittées", by, False)
+        return done
 
     # --- revue --------------------------------------------------------------------------------
     def close_review(self, case_id: str, verdict: str, by: str) -> ReviewCase | None:
@@ -139,7 +172,7 @@ class SocCenter:
     def release(self, terminal_id: str, by: str) -> bool:
         done = self.blocklist.unblock(terminal_id)
         if done:
-            self.record_action("RELEASE_TERMINAL", terminal_id, "released from quarantine", by, False)
+            self.record_action("RELEASE_TERMINAL", terminal_id, "sorti de quarantaine", by, False)
         return done
 
     # --- tracabilite des actions ------------------------------------------------------------------
@@ -149,6 +182,8 @@ class SocCenter:
                  "by": by, "automatic": automatic, "alert": alert_id}
         self.actions.append(entry)
         del self.actions[:-200]
+        for listener in self._action_listeners:
+            listener(entry)
         if self.events:
             self.events.write(type="response", action=action, target=target, reason=reason,
                               by=by, automatic=automatic, alert=alert_id)
